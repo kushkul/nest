@@ -9,6 +9,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"nest-backend/internal/db"
 	"nest-backend/internal/handlers"
+	"nest-backend/migrations"
 )
 
 func main() {
@@ -24,7 +25,7 @@ func main() {
 	}
 	defer pool.Close()
 
-	if err := db.Migrate(context.Background(), pool); err != nil {
+	if err := migrations.Apply(context.Background(), pool); err != nil {
 		log.Fatalf("failed to migrate database: %v", err)
 	}
 
@@ -46,6 +47,7 @@ func main() {
 	router.GET("/api/threads", threadHandler.ListThreads)
 	router.GET("/api/threads/search", threadHandler.SearchThreads)
 	router.POST("/api/threads/fetch", threadHandler.FetchThread)
+	router.PUT("/api/threads/:id/tags", threadHandler.UpdateTags)
 
 	if err := router.Run(":" + port); err != nil {
 		log.Fatalf("failed to start server: %v", err)

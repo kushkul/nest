@@ -24,7 +24,7 @@ body {
   background: #f7f7f7;
 }
 
-button, input {
+button, input, textarea {
   font: inherit;
 }
 
@@ -51,11 +51,14 @@ button {
 }
 
 .topbar {
+  padding: 18px 18px 14px;
+  border-bottom: 1px solid #ececec;
+}
+
+.fetch-form {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 18px 18px 14px;
-  border-bottom: 1px solid #ececec;
 }
 
 .input-wrap {
@@ -143,22 +146,6 @@ button {
   height: 42px;
 }
 
-.chip-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  padding: 0 18px 10px;
-}
-
-.chip {
-  background: #f2f3f4;
-  border: 1px solid #ececec;
-  color: #555;
-  border-radius: 999px;
-  padding: 7px 12px;
-  font-size: 13px;
-}
-
 .thread-list {
   padding: 4px 0;
 }
@@ -190,6 +177,7 @@ button {
 
 .thread-content {
   flex: 1;
+  min-width: 0;
 }
 
 .thread-header-row {
@@ -259,14 +247,14 @@ button {
   flex-wrap: wrap;
 }
 
-.category-wrap {
+.tag-row {
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
 }
 
-.tag {
+.item-tag {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -274,20 +262,23 @@ button {
   border-radius: 999px;
   font-size: 11px;
   font-weight: 600;
-  text-transform: lowercase;
+  background: #edf0f4;
+  color: #394457;
+  overflow-wrap: anywhere;
+  max-width: 100%;
 }
 
-.tag-engineering {
+.item-tag[data-tag="engineering"] {
   background: #dff7ee;
   color: #2c7a65;
 }
 
-.tag-writing {
+.item-tag[data-tag="writing"] {
   background: #f8e6d6;
   color: #9b6034;
 }
 
-.tag-personal {
+.item-tag[data-tag="personal"] {
   background: #f8dfe2;
   color: #9d4d61;
 }
@@ -304,22 +295,46 @@ button {
   font-size: 14px;
 }
 
-.load-more-wrap {
-  padding: 18px 0 22px;
-  display: flex;
-  justify-content: center;
+.thread-tags {
+  margin-top: 12px;
 }
 
-.load-more {
+.tag-button {
   border: 1px solid #e2e5e8;
-  border-radius: 12px;
+  border-radius: 8px;
   background: #fafafa;
   color: #2a2d31;
-  padding: 10px 16px;
+  padding: 4px 10px;
+  font-size: 13px;
+}
+
+.tag-editor {
+  display: grid;
+  gap: 8px;
+  max-width: 360px;
+  margin-top: 8px;
+  font-size: 13px;
+}
+
+.tag-editor textarea {
+  width: 100%;
+  padding: 8px;
+  border: 1px solid #dfe3e8;
+  border-radius: 8px;
+  resize: vertical;
+}
+
+.tag-editor-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.thread-list-message {
+  padding: 0 18px;
 }
 
 @media (max-width: 760px) {
-  .topbar,
+  .fetch-form,
   .toolbar,
   .thread-header-row,
   .thread-footer {

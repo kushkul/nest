@@ -1,37 +1,180 @@
-import threads from '../../sample_data/threads.json';
+import { useEffect, useState } from 'react';
 
 const tabs = [
-  { label: 'Yet to visit', count: 150 },
-  { label: 'Working', count: 3 },
-  { label: 'Done', count: 38 },
+  { label: 'Yet to visit', status: 'yet_to_visit' },
+  { label: 'Working', status: 'working' },
+  { label: 'Done', status: 'done' },
 ];
 
-const filters = ['Engineering', 'Writing', 'Career', 'Personal'];
+const avatarColors = ['lavender', 'peach', 'rose', 'mint'];
+const apiURL = (import.meta.env.VITE_API_URL || 'http://localhost:8080').replace(/\/+$/, '');
+const dateFormat = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
+const countFormat = new Intl.NumberFormat(undefined, { notation: 'compact' });
+
+async function threadRequest(path = '', { method = 'GET', body, signal } = {}) {
+  const response = await fetch(`${apiURL}/api/threads${path}`, {
+    method,
+    signal,
+    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok || data === null) {
+    throw new Error(data?.error || 'The server could not complete the request.');
+  }
+  return data;
+}
+
+function ThreadTags({ thread, onUpdate }) {
+  const [draft, setDraft] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  async function saveTags(event) {
+    event.preventDefault();
+    setSaving(true);
+    setError('');
+    try {
+      const updated = await threadRequest(`/${thread.id}/tags`, {
+        method: 'PUT',
+        body: { tags: draft.split(/\r?\n/) },
+      });
+      onUpdate(updated);
+      setDraft(null);
+    } catch (error) {
+      setError(error.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="thread-tags">
+      <div className="tag-row">
+        {thread.tags.map((tag) => (
+          <span key={tag} className="item-tag" data-tag={tag.toLowerCase()}>
+            {tag}
+          </span>
+        ))}
+        {draft === null && (
+          <button
+            type="button"
+            className="tag-button"
+            onClick={() => setDraft(thread.tags.join('\n'))}
+          >
+            {thread.tags.length ? 'Edit tags' : 'Add tags'}
+          </button>
+        )}
+      </div>
+      {draft !== null && (
+        <form className="tag-editor" onSubmit={saveTags}>
+          <label htmlFor={`tags-${thread.id}`}>Tags (one per line)</label>
+          <textarea
+            id={`tags-${thread.id}`}
+            rows={3}
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            disabled={saving}
+          />
+          <div className="tag-editor-actions">
+            <button type="submit" className="tag-button" disabled={saving}>
+              {saving ? 'Saving…' : 'Save tags'}
+            </button>
+            <button
+              type="button"
+              className="tag-button"
+              onClick={() => {
+                setDraft(null);
+                setError('');
+              }}
+              disabled={saving}
+            >
+              Cancel
+            </button>
+          </div>
+          {error && <p role="alert">{error}</p>}
+        </form>
+      )}
+    </div>
+  );
+}
 
 function App() {
+  const [threads, setThreads] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [url, setURL] = useState('');
+  const [fetching, setFetching] = useState(false);
+  const [fetchError, setFetchError] = useState('');
+
+  useEffect(() => {
+    const controller = new AbortController();
+    async function loadThreads() {
+      try {
+        const saved = await threadRequest('', { signal: controller.signal });
+        if (!controller.signal.aborted) setThreads(saved);
+      } catch (error) {
+        if (!controller.signal.aborted) setLoadError(error.message);
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    }
+    loadThreads();
+    return () => controller.abort();
+  }, []);
+
+  async function fetchThread(event) {
+    event.preventDefault();
+    if (!url.trim()) return;
+
+    setFetching(true);
+    setFetchError('');
+    try {
+      const { thread } = await threadRequest('/fetch', { method: 'POST', body: { url } });
+      setThreads((current) => [thread, ...current]);
+      setURL('');
+    } catch (error) {
+      setFetchError(error.message);
+    } finally {
+      setFetching(false);
+    }
+  }
+
+  function updateThread(updated) {
+    setThreads((current) => current.map((thread) => thread.id === updated.id ? updated : thread));
+  }
+
   return (
     <div className="page-shell">
       <div className="dashboard">
         <header className="topbar">
-          <div className="input-wrap">
-            <input
-              type="text"
-              placeholder="Paste a tweet or thread URL"
-              aria-label="Thread URL"
-            />
-          </div>
-
-          <button className="primary-btn">Fetch thread</button>
+          <form className="fetch-form" onSubmit={fetchThread}>
+            <div className="input-wrap">
+              <input
+                type="url"
+                placeholder="Paste a tweet or thread URL"
+                aria-label="Thread URL"
+                value={url}
+                onChange={(event) => setURL(event.target.value)}
+                disabled={fetching}
+                required
+              />
+            </div>
+            <button className="primary-btn" disabled={loading || fetching}>
+              {fetching ? 'Fetching…' : 'Fetch thread'}
+            </button>
+          </form>
         </header>
+        {fetchError && <p className="thread-list-message" role="alert">{fetchError}</p>}
 
         <div className="tabs-row" aria-label="Thread status tabs">
-          {tabs.map(({ label, count }, index) => (
+          {tabs.map(({ label, status }, index) => (
             <button
               key={label}
               className={`tab ${index === 0 ? 'active' : ''}`}
               type="button"
             >
-              {label} <span>{count}</span>
+              {label} <span>{threads.filter((thread) => thread.status === status).length}</span>
             </button>
           ))}
         </div>
@@ -49,27 +192,24 @@ function App() {
           </button>
         </div>
 
-        <div className="chip-row">
-          {filters.map((filter) => (
-            <button key={filter} className="chip" type="button">
-              {filter}
-            </button>
-          ))}
-        </div>
-
         <main className="thread-list">
+          {loading && <p className="thread-list-message" role="status">Loading saved threads…</p>}
+          {loadError && <p className="thread-list-message" role="alert">{loadError}</p>}
+          {!loading && !loadError && threads.length === 0 && (
+            <p className="thread-list-message">No saved threads yet.</p>
+          )}
           {threads.map((thread) => (
             <article key={thread.id} className="thread-card">
-              <div className={`avatar ${thread.accent}`}>
-                {thread.initials}
+              <div className={`avatar ${avatarColors[(thread.id - 1) % avatarColors.length]}`} aria-hidden="true">
+                {thread.author_name.trim().split(/\s+/).slice(0, 2).map((word) => word[0]).join('') || '?'}
               </div>
 
               <div className="thread-content">
                 <div className="thread-header-row">
                   <div className="author-block">
-                    <span className="author-name">{thread.author}</span>
-                    <span className="handle">{thread.handle}</span>
-                    <span className="time">· {thread.time}</span>
+                    <span className="author-name">{thread.author_name || 'Unknown author'}</span>
+                    <span className="handle">{thread.author_handle}</span>
+                    <span className="time">· {dateFormat.format(new Date(thread.created_at))}</span>
                   </div>
 
                   <button className="more-btn" type="button" aria-label="More options">
@@ -77,36 +217,28 @@ function App() {
                   </button>
                 </div>
 
-                <h3>{thread.title}</h3>
+                <h3>{thread.title || 'Untitled item'}</h3>
 
                 {thread.summary && <p>{thread.summary}</p>}
 
                 <div className="thread-meta">
-                  <span className="meta-metric">♡ {thread.likes}</span>
-                  <span className="meta-metric">💬 {thread.comments}</span>
-                  <span className="meta-metric">👁 {thread.views}</span>
+                  <span className="meta-metric">♡ {countFormat.format(thread.likes_count)}</span>
+                  <span className="meta-metric">💬 {countFormat.format(thread.comments_count)}</span>
+                  <span className="meta-metric">👁 {countFormat.format(thread.views_count)}</span>
                 </div>
 
                 <div className="thread-footer">
-                  <div className="category-wrap">
-                    <span className={`tag tag-${thread.category}`}>{thread.category}</span>
-                    <span className="meta-type">{thread.threadType}</span>
-                  </div>
+                  <span className="meta-type">{thread.kind}</span>
 
                   <button className="save-indicator" type="button">
                     {thread.saved ? 'Saved' : 'Save'}
                   </button>
                 </div>
+                <ThreadTags thread={thread} onUpdate={updateThread} />
               </div>
             </article>
           ))}
         </main>
-
-        <div className="load-more-wrap">
-          <button className="load-more" type="button">
-            Showing 4 of 150 · Load more
-          </button>
-        </div>
       </div>
     </div>
   );
