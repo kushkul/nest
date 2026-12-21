@@ -53,6 +53,9 @@ curl http://localhost:8080/health
 | `GET` | `/api/threads` | List saved threads |
 | `GET` | `/api/threads/search?q=...` | Search saved threads |
 | `POST` | `/api/threads/fetch` | Fetch and save a thread |
+| `PUT` | `/api/threads/:id/tags` | Replace an item's tags |
+
+Send `{"tags":["Go","Developer tools"]}` to replace the tags. Send `{"tags":[]}` to clear them.
 
 Example fetch request:
 
