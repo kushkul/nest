@@ -18,10 +18,6 @@ func main() {
 	}
 
 	dbURL := os.Getenv("DATABASE_URL")
-	if dbURL == "" {
-		dbURL = "postgres://postgres:postgres@localhost:5432/nestdb?sslmode=disable"
-	}
-
 	pool, err := db.Connect(context.Background(), dbURL)
 	if err != nil {
 		log.Fatalf("failed to connect to database: %v", err)

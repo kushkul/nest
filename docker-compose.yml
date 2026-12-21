@@ -6,9 +6,9 @@ services:
     container_name: nest-postgres
     restart: unless-stopped
     environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: nestdb
+      POSTGRES_USER: ${PGUSER:?Set PGUSER in backend/.env}
+      POSTGRES_PASSWORD: ${PGPASSWORD:?Set PGPASSWORD in backend/.env}
+      POSTGRES_DB: ${PGDATABASE:-nestdb}
     ports:
       - "5432:5432"
     volumes:

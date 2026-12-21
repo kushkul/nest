@@ -23,7 +23,7 @@ Project areas:
 - Node.js `20.19+` or `22.12+`; Node `24` recommended
 - npm `10+`
 - Go compatible with `backend/go.mod`
-- Docker with Docker Compose
+- PostgreSQL, or Docker with Docker Compose to run the bundled PostgreSQL service
 - macOS or Linux shell capable of exporting environment variables
 
 The root `.nvmrc` pins the recommended Node major version:
@@ -47,31 +47,22 @@ cd frontend
 npm ci
 cd ..
 
-docker compose up -d postgres
+cp -n backend/.env.example backend/.env
 ```
 
-Do not commit `.env` files or `node_modules/`. Docker Compose initializes the database with:
+Set `PGUSER` and `PGPASSWORD` in `backend/.env` to match your local PostgreSQL server. The template uses `localhost:5432` and database `nestdb`. Git ignores the local `.env` file.
 
-- Database: `nestdb`
-- User: `postgres`
-- Password: `postgres`
-- Port: `5432`
+If you need to start the bundled PostgreSQL service, run `docker compose --env-file backend/.env up -d postgres` from the repository root. Compose uses the credentials in `.env` when initializing a new database volume.
 
 ## Run the application
 
-Start PostgreSQL if it is not already running:
+With PostgreSQL running, start the backend in terminal 1 from the repository root.
 
 ```sh
-cd /Users/kushkul/Documents/projects/nest
-docker compose up -d postgres
-```
-
-Start the backend in terminal 1:
-
-```sh
-cd /Users/kushkul/Documents/projects/nest/backend
-export DATABASE_URL='postgres://postgres:postgres@localhost:5432/nestdb?sslmode=disable'
-export PORT=8080
+cd backend
+set -a
+source ./.env
+set +a
 go run ./cmd/server
 ```
 
@@ -104,14 +95,7 @@ Restart Vite after changing frontend environment values.
 
 ### Backend
 
-The Go process currently reads environment variables directly. Use shell exports, or adapt the backend later to load `backend/.env` automatically.
-
-The supplied [backend/.env.example](backend/.env.example) documents:
-
-```dotenv
-DATABASE_URL=postgres://postgres:postgres@localhost:5432/nestdb?sslmode=disable
-PORT=8080
-```
+See [backend/.env.example](backend/.env.example) for the PostgreSQL and HTTP settings.
 
 ## Local ports
 
@@ -126,21 +110,22 @@ PORT=8080
 
 ```sh
 # Start PostgreSQL
-docker compose up -d postgres
+docker compose --env-file backend/.env up -d postgres
 
 # Inspect PostgreSQL status
-docker compose ps
+docker compose --env-file backend/.env ps
 
 # Stop PostgreSQL
-docker compose stop postgres
+docker compose --env-file backend/.env stop postgres
 
 # Remove the PostgreSQL container and local volume
-docker compose down -v
+docker compose --env-file backend/.env down -v
 
 # Start backend
 cd backend
-export DATABASE_URL='postgres://postgres:postgres@localhost:5432/nestdb?sslmode=disable'
-export PORT=8080
+set -a
+source ./.env
+set +a
 go run ./cmd/server
 
 # Start frontend

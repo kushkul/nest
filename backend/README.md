@@ -7,51 +7,33 @@ For full repository startup and orchestration, see the repository-level [../READ
 ## Prerequisites
 
 - Go compatible with `go.mod`
-- PostgreSQL, preferably the repository Docker Compose service
-- Docker Desktop or another Docker-compatible runtime
+- A running PostgreSQL server, such as `local-gemus-server` on port `5432`
 
 ## Database setup
 
-From the repository root:
+From `backend/`, create a local configuration file if you do not already have one.
 
 ```sh
-cd /Users/kushkul/Documents/projects/nest
-docker compose up -d postgres
+cp -n .env.example .env
 ```
 
-PostgreSQL defaults:
-
-- Host: `localhost`
-- Port: `5432`
-- Database: `nestdb`
-- User: `postgres`
-- Password: `postgres`
+Edit `.env` and set `PGUSER` and `PGPASSWORD` to your PostgreSQL credentials. The template uses `localhost:5432` and the `nestdb` database. Change `PGDATABASE` if your server uses a different database. Git ignores `backend/.env`.
 
 ## Environment variables
 
-The backend reads environment variables directly through `os.Getenv()`.
-
-Available variables:
+The PostgreSQL driver reads the exported `PG*` variables in [.env.example](.env.example).
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `DATABASE_URL` | `postgres://postgres:postgres@localhost:5432/nestdb?sslmode=disable` | PostgreSQL connection string |
+| `DATABASE_URL` | Unset | Optional PostgreSQL connection string. Its settings take precedence over the corresponding `PG*` variables. |
 | `PORT` | `8080` | HTTP listening port |
-
-Before starting the server, export them:
-
-```sh
-export DATABASE_URL='postgres://postgres:postgres@localhost:5432/nestdb?sslmode=disable'
-export PORT=8080
-```
-
-[.env.example](.env.example) documents these values, but it is not loaded automatically by the current Go code. Copying it to `.env` alone has no effect unless dotenv loading is added to the application or variables are exported in the shell.
 
 ## Run
 
 ```sh
-cd /Users/kushkul/Documents/projects/nest/backend
-go mod download
+set -a
+source ./.env
+set +a
 go run ./cmd/server
 ```
 
