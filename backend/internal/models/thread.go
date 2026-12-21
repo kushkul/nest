@@ -8,6 +8,7 @@ type Thread struct {
 	AuthorName    string    `json:"author_name"`
 	AuthorHandle  string    `json:"author_handle"`
 	URL           string    `json:"url"`
+	Platform      string    `json:"platform"`
 	Kind          string    `json:"kind"`
 	Title         string    `json:"title"`
 	Content       string    `json:"content,omitempty"`

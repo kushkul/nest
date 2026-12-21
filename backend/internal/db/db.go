@@ -25,7 +25,7 @@ func Connect(ctx context.Context, connString string) (*pgxpool.Pool, error) {
 
 const threadColumns = `
 	id, CASE WHEN platform = 'x' THEN external_id ELSE '' END,
-	coalesce(author_name, ''), coalesce(author_handle, ''), canonical_url, kind,
+	coalesce(author_name, ''), coalesce(author_handle, ''), canonical_url, platform, kind,
 	coalesce(title, ''), coalesce(content, ''), coalesce(summary, ''),
 	tags, true, status, coalesce(likes_count, 0), coalesce(comments_count, 0),
 	coalesce(views_count, 0), saved_at, updated_at
@@ -35,7 +35,7 @@ func scanThread(row pgx.Row) (models.Thread, error) {
 	var thread models.Thread
 	err := row.Scan(
 		&thread.ID, &thread.XID, &thread.AuthorName, &thread.AuthorHandle,
-		&thread.URL, &thread.Kind, &thread.Title, &thread.Content, &thread.Summary,
+		&thread.URL, &thread.Platform, &thread.Kind, &thread.Title, &thread.Content, &thread.Summary,
 		&thread.Tags, &thread.Saved, &thread.Status,
 		&thread.LikesCount, &thread.CommentsCount, &thread.ViewsCount,
 		&thread.CreatedAt, &thread.UpdatedAt,

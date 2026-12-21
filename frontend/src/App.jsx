@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import redditIcon from './assets/reddit.svg';
+import xIcon from './assets/x.svg';
 
 const tabs = [
   { label: 'Yet to visit', status: 'yet_to_visit' },
@@ -10,6 +12,23 @@ const avatarColors = ['lavender', 'peach', 'rose', 'mint'];
 const apiURL = (import.meta.env.VITE_API_URL || 'http://localhost:8080').replace(/\/+$/, '');
 const dateFormat = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
 const countFormat = new Intl.NumberFormat(undefined, { notation: 'compact' });
+const platformIcons = new Map([
+  ['x', { src: xIcon, name: 'X' }],
+  ['reddit', { src: redditIcon, name: 'Reddit' }],
+]);
+
+function getPlatformIcon({ platform, url }) {
+  if (platform) return platformIcons.get(platform.toLowerCase());
+
+  let hostname;
+  try {
+    hostname = new URL(url).hostname;
+  } catch {
+    return;
+  }
+  if (/(^|\.)reddit\.com$/.test(hostname) || hostname === 'redd.it') return platformIcons.get('reddit');
+  if (/(^|\.)(x|twitter)\.com$/.test(hostname)) return platformIcons.get('x');
+}
 
 async function threadRequest(path = '', { method = 'GET', body, signal } = {}) {
   const response = await fetch(`${apiURL}/api/threads${path}`, {
@@ -198,46 +217,58 @@ function App() {
           {!loading && !loadError && threads.length === 0 && (
             <p className="thread-list-message">No saved threads yet.</p>
           )}
-          {threads.map((thread) => (
-            <article key={thread.id} className="thread-card">
-              <div className={`avatar ${avatarColors[(thread.id - 1) % avatarColors.length]}`} aria-hidden="true">
-                {thread.author_name.trim().split(/\s+/).slice(0, 2).map((word) => word[0]).join('') || '?'}
-              </div>
+          {threads.map((thread) => {
+            const icon = getPlatformIcon(thread);
+            return (
+              <article key={thread.id} className="thread-card">
+                <div className={`avatar ${avatarColors[(thread.id - 1) % avatarColors.length]}`} aria-hidden="true">
+                  {thread.author_name.trim().split(/\s+/).slice(0, 2).map((word) => word[0]).join('') || '?'}
+                </div>
 
-              <div className="thread-content">
-                <div className="thread-header-row">
-                  <div className="author-block">
-                    <span className="author-name">{thread.author_name || 'Unknown author'}</span>
-                    <span className="handle">{thread.author_handle}</span>
-                    <span className="time">· {dateFormat.format(new Date(thread.created_at))}</span>
+                <div className="thread-content">
+                  <div className="thread-header-row">
+                    <div className="author-block">
+                      <span className="author-name">{thread.author_name || 'Unknown author'}</span>
+                      {thread.author_handle && <span className="handle">{thread.author_handle}</span>}
+                      <span className="date-source">
+                        <span aria-hidden="true">·</span>
+                        <time className="time" dateTime={thread.created_at}>
+                          {dateFormat.format(new Date(thread.created_at))}
+                        </time>
+                        {icon && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <img className="source-icon" src={icon.src} alt={icon.name} width="12" height="12" />
+                          </>
+                        )}
+                      </span>
+                    </div>
+
+                    <button className="more-btn" type="button" aria-label="More options">
+                      ⋮
+                    </button>
                   </div>
 
-                  <button className="more-btn" type="button" aria-label="More options">
-                    ⋮
-                  </button>
+                  <h3>{thread.title || 'Untitled item'}</h3>
+
+                  {thread.summary && <p>{thread.summary}</p>}
+
+                  <div className="thread-meta">
+                    <span className="meta-metric">♡ {countFormat.format(thread.likes_count)}</span>
+                    <span className="meta-metric">💬 {countFormat.format(thread.comments_count)}</span>
+                    <span className="meta-metric">👁 {countFormat.format(thread.views_count)}</span>
+                  </div>
+
+                  <div className="thread-footer">
+                    <ThreadTags thread={thread} onUpdate={updateThread} />
+                    <button className="save-indicator" type="button">
+                      {thread.saved ? 'Saved' : 'Save'}
+                    </button>
+                  </div>
                 </div>
-
-                <h3>{thread.title || 'Untitled item'}</h3>
-
-                {thread.summary && <p>{thread.summary}</p>}
-
-                <div className="thread-meta">
-                  <span className="meta-metric">♡ {countFormat.format(thread.likes_count)}</span>
-                  <span className="meta-metric">💬 {countFormat.format(thread.comments_count)}</span>
-                  <span className="meta-metric">👁 {countFormat.format(thread.views_count)}</span>
-                </div>
-
-                <div className="thread-footer">
-                  <span className="meta-type">{thread.kind}</span>
-
-                  <button className="save-indicator" type="button">
-                    {thread.saved ? 'Saved' : 'Save'}
-                  </button>
-                </div>
-                <ThreadTags thread={thread} onUpdate={updateThread} />
-              </div>
-            </article>
-          ))}
+              </article>
+            );
+          })}
         </main>
       </div>
     </div>
