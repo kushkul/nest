@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"flag"
 	"log"
 	"os"
 
@@ -9,10 +10,18 @@ import (
 	"github.com/gin-gonic/gin"
 	"nest-backend/internal/db"
 	"nest-backend/internal/handlers"
+	"nest-backend/internal/xapi"
 	"nest-backend/migrations"
 )
 
 func main() {
+	flagsPath := flag.String("feature-flags", "", "feature flags JSON file (defaults to feature-flags.json in the working directory)")
+	flag.Parse()
+	features, err := loadFeatureFlags(*flagsPath)
+	if err != nil {
+		log.Fatalf("failed to load feature flags: %v", err)
+	}
+
 	port := os.Getenv("PORT")
 	if port == "" {
 		port = "8080"
@@ -38,7 +47,8 @@ func main() {
 		AllowCredentials: true,
 	}))
 
-	threadHandler := handlers.NewThreadHandler(pool)
+	xClient := xapi.NewClient(os.Getenv("X_BEARER_TOKEN"), features.XFetchAuthorProfile)
+	threadHandler := handlers.NewThreadHandler(pool, xClient)
 
 	router.GET("/health", func(c *gin.Context) {
 		c.JSON(200, gin.H{"status": "ok"})

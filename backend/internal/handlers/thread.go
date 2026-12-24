@@ -2,7 +2,7 @@ package handlers
 
 import (
 	"errors"
-	"fmt"
+	"net/http"
 	"regexp"
 	"strconv"
 	"strings"
@@ -12,14 +12,16 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"nest-backend/internal/db"
 	"nest-backend/internal/models"
+	"nest-backend/internal/xapi"
 )
 
 type ThreadHandler struct {
 	Pool *pgxpool.Pool
+	x    *xapi.Client
 }
 
-func NewThreadHandler(pool *pgxpool.Pool) *ThreadHandler {
-	return &ThreadHandler{Pool: pool}
+func NewThreadHandler(pool *pgxpool.Pool, x *xapi.Client) *ThreadHandler {
+	return &ThreadHandler{Pool: pool, x: x}
 }
 
 func (h *ThreadHandler) ListThreads(c *gin.Context) {
@@ -48,6 +50,8 @@ func (h *ThreadHandler) SearchThreads(c *gin.Context) {
 	c.JSON(200, threads)
 }
 
+var postURLPattern = regexp.MustCompile(`(?i)^https?://(?:www\.|mobile\.)?(?:x\.com|twitter\.com)/(?:([a-z0-9_]+)|i/web)/status/([0-9]{1,19})(?:[/?#]|$)`)
+
 func (h *ThreadHandler) FetchThread(c *gin.Context) {
 	var req struct {
 		URL string `json:"url"`
@@ -64,24 +68,57 @@ func (h *ThreadHandler) FetchThread(c *gin.Context) {
 		return
 	}
 
-	thread, ok := buildThreadFromURL(trimmedURL)
-	if !ok {
+	match := postURLPattern.FindStringSubmatch(trimmedURL)
+	if match == nil {
 		c.JSON(400, gin.H{"error": "Enter an X or Twitter post URL"})
 		return
 	}
 
-	created, err := db.CreateThread(c.Request.Context(), h.Pool, thread)
+	ctx := c.Request.Context()
+	handle, postID := match[1], match[2]
+	saved, err := db.HasFetchedXPost(ctx, h.Pool, postID)
+	if err != nil {
+		_ = c.Error(err)
+		c.JSON(500, gin.H{"error": "Could not check saved posts"})
+		return
+	}
+	if saved {
+		c.JSON(409, gin.H{"error": "This post is already saved"})
+		return
+	}
+
+	thread, err := h.x.FetchPost(ctx, postID)
+	if err != nil {
+		switch {
+		case errors.Is(err, xapi.ErrUnavailable):
+			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		case errors.Is(err, xapi.ErrNotConfigured), errors.Is(err, xapi.ErrAccess),
+			errors.Is(err, xapi.ErrCredits), errors.Is(err, xapi.ErrRateLimit):
+			c.JSON(http.StatusServiceUnavailable, gin.H{"error": err.Error()})
+		default:
+			_ = c.Error(err)
+			c.JSON(http.StatusBadGateway, gin.H{"error": "Could not fetch the post from X. Try again later"})
+		}
+		return
+	}
+
+	if thread.AuthorHandle == "" && handle != "" && !strings.EqualFold(handle, "i") {
+		thread.AuthorHandle = "@" + handle
+	}
+
+	created, err := db.CreateThread(ctx, h.Pool, thread)
 	if errors.Is(err, pgx.ErrNoRows) {
-		c.JSON(409, gin.H{"error": "This thread is already saved"})
+		c.JSON(409, gin.H{"error": "This post is already saved"})
 		return
 	}
 	if err != nil {
-		c.JSON(500, gin.H{"error": fmt.Sprintf("failed to save fetched thread: %v", err)})
+		_ = c.Error(err)
+		c.JSON(500, gin.H{"error": "Could not save the X post"})
 		return
 	}
 
 	c.JSON(201, gin.H{
-		"message": "Thread fetched and saved successfully",
+		"message": "Post saved",
 		"thread":  created,
 	})
 }
@@ -127,31 +164,4 @@ func (h *ThreadHandler) UpdateTags(c *gin.Context) {
 		return
 	}
 	c.JSON(200, thread)
-}
-
-var postURLPattern = regexp.MustCompile(`(?i)^https?://(?:www\.|mobile\.)?(?:x\.com|twitter\.com)/(?:([a-z0-9_]+)/|i/web/)status/([0-9]+)(?:[/?#]|$)`)
-
-func buildThreadFromURL(rawURL string) (models.Thread, bool) {
-	matches := postURLPattern.FindStringSubmatch(rawURL)
-	if matches == nil {
-		return models.Thread{}, false
-	}
-
-	authorHandle := "@unknown"
-	if matches[1] != "" {
-		authorHandle = "@" + matches[1]
-	}
-
-	return models.Thread{
-		XID:          matches[2],
-		AuthorName:   "Imported from X",
-		AuthorHandle: authorHandle,
-		URL:          "https://x.com/i/web/status/" + matches[2],
-		Kind:         "post",
-		Title:        "Imported X thread",
-		Summary:      "This thread was fetched from X and saved to the database.",
-		Content:      "Placeholder content pending real X API integration.",
-		Tags:         []string{"engineering"},
-		Status:       "yet_to_visit",
-	}, true
 }

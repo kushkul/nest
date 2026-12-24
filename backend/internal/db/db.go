@@ -28,7 +28,7 @@ const threadColumns = `
 	coalesce(author_name, ''), coalesce(author_handle, ''), canonical_url, platform, kind,
 	coalesce(title, ''), coalesce(content, ''), coalesce(summary, ''),
 	tags, true, status, coalesce(likes_count, 0), coalesce(comments_count, 0),
-	coalesce(views_count, 0), saved_at, updated_at
+	coalesce(views_count, 0), source_metadata->'public_metrics', published_at, saved_at, updated_at
 `
 
 func scanThread(row pgx.Row) (models.Thread, error) {
@@ -38,6 +38,7 @@ func scanThread(row pgx.Row) (models.Thread, error) {
 		&thread.URL, &thread.Platform, &thread.Kind, &thread.Title, &thread.Content, &thread.Summary,
 		&thread.Tags, &thread.Saved, &thread.Status,
 		&thread.LikesCount, &thread.CommentsCount, &thread.ViewsCount,
+		&thread.PublicMetrics, &thread.PublishedAt,
 		&thread.CreatedAt, &thread.UpdatedAt,
 	)
 	return thread, err
@@ -80,18 +81,50 @@ func queryThreads(ctx context.Context, pool *pgxpool.Pool, query string, args ..
 	return threads, rows.Err()
 }
 
+const xFetchPlaceholder = `(
+	items.title IS NOT DISTINCT FROM 'Imported X thread'
+	AND items.content IS NOT DISTINCT FROM 'Placeholder content pending real X API integration.'
+)`
+
+func HasFetchedXPost(ctx context.Context, pool *pgxpool.Pool, id string) (bool, error) {
+	var saved bool
+	err := pool.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM public.items
+			WHERE platform = 'x' AND external_id = $1 AND NOT `+xFetchPlaceholder+`
+		)
+	`, id).Scan(&saved)
+	return saved, err
+}
+
 func CreateThread(ctx context.Context, pool *pgxpool.Pool, thread models.Thread) (models.Thread, error) {
 	row := pool.QueryRow(ctx, `
 		INSERT INTO public.items (
 			platform, external_id, canonical_url, kind, author_name, author_handle,
-			title, content, summary, tags, status, likes_count, comments_count, views_count
+			title, content, summary, tags, status, likes_count, comments_count, views_count,
+			published_at, source_metadata
 		)
-		VALUES ('x', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
-		ON CONFLICT (platform, external_id) DO NOTHING
+		VALUES ('x', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
+		        jsonb_build_object('public_metrics', $15::jsonb))
+		ON CONFLICT (platform, external_id) DO UPDATE SET
+			canonical_url = EXCLUDED.canonical_url,
+			author_name = EXCLUDED.author_name,
+			author_handle = EXCLUDED.author_handle,
+			title = EXCLUDED.title,
+			content = EXCLUDED.content,
+			summary = EXCLUDED.summary,
+			likes_count = EXCLUDED.likes_count,
+			comments_count = EXCLUDED.comments_count,
+			views_count = EXCLUDED.views_count,
+			published_at = EXCLUDED.published_at,
+			source_metadata = items.source_metadata || EXCLUDED.source_metadata,
+			updated_at = now()
+		WHERE `+xFetchPlaceholder+`
 		RETURNING `+threadColumns,
 		thread.XID, thread.URL, thread.Kind, thread.AuthorName, thread.AuthorHandle,
 		thread.Title, thread.Content, thread.Summary, thread.Tags, thread.Status,
 		thread.LikesCount, thread.CommentsCount, thread.ViewsCount,
+		thread.PublishedAt, thread.PublicMetrics,
 	)
 	return scanThread(row)
 }
