@@ -245,6 +245,11 @@ button {
   line-height: 1.5;
 }
 
+.post-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .thread-meta {
   display: flex;
   align-items: center;

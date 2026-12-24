@@ -27,6 +27,13 @@ The PostgreSQL driver reads the exported `PG*` variables in [.env.example](.env.
 |---|---|---|
 | `DATABASE_URL` | Unset | Optional PostgreSQL connection string. Its settings take precedence over the corresponding `PG*` variables. |
 | `PORT` | `8080` | HTTP listening port |
+| `X_BEARER_TOKEN` | Unset | App-only bearer token required to import public X posts |
+
+## Feature flags
+
+The server reads [feature-flags.json](feature-flags.json) from its working directory at startup. To enable X author profile lookup for new imports, set `x_fetch_author_profile` to `true` and restart the server. The flag defaults to `false` if the file or key is absent.
+
+Use `go run ./cmd/server -feature-flags /path/to/feature-flags.json` to load a file from a different location.
 
 ## Run
 
@@ -52,10 +59,16 @@ curl http://localhost:8080/health
 | `GET` | `/health` | Health check |
 | `GET` | `/api/threads` | List saved threads |
 | `GET` | `/api/threads/search?q=...` | Search saved threads |
-| `POST` | `/api/threads/fetch` | Fetch and save a thread |
+| `POST` | `/api/threads/fetch` | Fetch and save an X post |
 | `PUT` | `/api/threads/:id/tags` | Replace an item's tags |
 
 Send `{"tags":["Go","Developer tools"]}` to replace the tags. Send `{"tags":[]}` to clear them.
+
+Generate an app-only bearer token in the [X Developer Console](https://console.x.com/), ensure the app has API read access and credits, and set `X_BEARER_TOKEN` in `backend/.env`. Restart the backend after updating the file. Imports use [X Post Lookup](https://docs.x.com/x-api/posts/get-post-by-id) and store the post text, publication time, and public metrics as of the import.
+
+By default, the card displays the handle from the pasted URL when available. Enabling author profile lookup fetches the author's display name and handle from X. X bills the profile as an additional user read. [X API pricing](https://docs.x.com/x-api/getting-started/pricing)
+
+Pasting the link for a post saved by the old placeholder importer replaces its placeholder text and metrics while preserving its tags and saved date.
 
 Example fetch request:
 

@@ -12,6 +12,11 @@ const avatarColors = ['lavender', 'peach', 'rose', 'mint'];
 const apiURL = (import.meta.env.VITE_API_URL || 'http://localhost:8080').replace(/\/+$/, '');
 const dateFormat = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
 const countFormat = new Intl.NumberFormat(undefined, { notation: 'compact' });
+const threadMetrics = [
+  { name: 'Likes', icon: '♡', field: 'likes_count', sourceField: 'like_count' },
+  { name: 'Replies', icon: '💬', field: 'comments_count', sourceField: 'reply_count' },
+  { name: 'Views', icon: '👁', field: 'views_count', sourceField: 'impression_count' },
+];
 const platformIcons = new Map([
   ['x', { src: xIcon, name: 'X' }],
   ['reddit', { src: redditIcon, name: 'Reddit' }],
@@ -125,6 +130,7 @@ function App() {
   const [url, setURL] = useState('');
   const [fetching, setFetching] = useState(false);
   const [fetchError, setFetchError] = useState('');
+  const [fetchMessage, setFetchMessage] = useState('');
 
   useEffect(() => {
     const controller = new AbortController();
@@ -144,14 +150,21 @@ function App() {
 
   async function fetchThread(event) {
     event.preventDefault();
-    if (!url.trim()) return;
+    if (loading || fetching || !url.trim()) return;
 
     setFetching(true);
     setFetchError('');
+    setFetchMessage('');
     try {
-      const { thread } = await threadRequest('/fetch', { method: 'POST', body: { url } });
-      setThreads((current) => [thread, ...current]);
+      const { thread, message } = await threadRequest('/fetch', { method: 'POST', body: { url } });
+      setThreads((current) => {
+        if (current.some((item) => item.id === thread.id)) {
+          return current.map((item) => item.id === thread.id ? thread : item);
+        }
+        return [thread, ...current];
+      });
       setURL('');
+      setFetchMessage(message);
     } catch (error) {
       setFetchError(error.message);
     } finally {
@@ -171,8 +184,8 @@ function App() {
             <div className="input-wrap">
               <input
                 type="url"
-                placeholder="Paste a tweet or thread URL"
-                aria-label="Thread URL"
+                placeholder="Paste an X post URL"
+                aria-label="X post URL"
                 value={url}
                 onChange={(event) => setURL(event.target.value)}
                 disabled={fetching}
@@ -180,11 +193,14 @@ function App() {
               />
             </div>
             <button className="primary-btn" disabled={loading || fetching}>
-              {fetching ? 'Fetching…' : 'Fetch thread'}
+              {fetching ? 'Fetching…' : 'Fetch post'}
             </button>
           </form>
         </header>
         {fetchError && <p className="thread-list-message" role="alert">{fetchError}</p>}
+        <div role="status">
+          {fetchMessage && <p className="thread-list-message">{fetchMessage}</p>}
+        </div>
 
         <div className="tabs-row" aria-label="Thread status tabs">
           {tabs.map(({ label, status }, index) => (
@@ -219,21 +235,24 @@ function App() {
           )}
           {threads.map((thread) => {
             const icon = getPlatformIcon(thread);
+            const displayDate = thread.published_at || thread.created_at;
+            const text = thread.summary || thread.content;
+            const author = thread.author_name || thread.author_handle;
             return (
               <article key={thread.id} className="thread-card">
                 <div className={`avatar ${avatarColors[(thread.id - 1) % avatarColors.length]}`} aria-hidden="true">
-                  {thread.author_name.trim().split(/\s+/).slice(0, 2).map((word) => word[0]).join('') || '?'}
+                  {author?.replace(/^@/, '').trim().split(/\s+/).slice(0, 2).map((word) => word[0]).join('') || '?'}
                 </div>
 
                 <div className="thread-content">
                   <div className="thread-header-row">
                     <div className="author-block">
-                      <span className="author-name">{thread.author_name || 'Unknown author'}</span>
-                      {thread.author_handle && <span className="handle">{thread.author_handle}</span>}
+                      <span className="author-name">{author || 'Unknown author'}</span>
+                      {thread.author_name && thread.author_handle && <span className="handle">{thread.author_handle}</span>}
                       <span className="date-source">
                         <span aria-hidden="true">·</span>
-                        <time className="time" dateTime={thread.created_at}>
-                          {dateFormat.format(new Date(thread.created_at))}
+                        <time className="time" dateTime={displayDate}>
+                          {dateFormat.format(new Date(displayDate))}
                         </time>
                         {icon && (
                           <>
@@ -249,14 +268,20 @@ function App() {
                     </button>
                   </div>
 
-                  <h3>{thread.title || 'Untitled item'}</h3>
+                  {(thread.title || !text) && <h3>{thread.title || 'Untitled item'}</h3>}
 
-                  {thread.summary && <p>{thread.summary}</p>}
+                  {text && <p className="post-text">{text}</p>}
 
                   <div className="thread-meta">
-                    <span className="meta-metric">♡ {countFormat.format(thread.likes_count)}</span>
-                    <span className="meta-metric">💬 {countFormat.format(thread.comments_count)}</span>
-                    <span className="meta-metric">👁 {countFormat.format(thread.views_count)}</span>
+                    {threadMetrics.map(({ name, icon, field, sourceField }) => {
+                      const count = thread.public_metrics ? thread.public_metrics[sourceField] : thread[field];
+                      if (count == null) return null;
+                      return (
+                        <span key={field} className="meta-metric" aria-label={`${name} ${count}`}>
+                          {icon} {countFormat.format(count)}
+                        </span>
+                      );
+                    })}
                   </div>
 
                   <div className="thread-footer">
