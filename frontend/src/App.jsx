@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import PostDialog from './PostDialog';
 import redditIcon from './assets/reddit.svg';
 import xIcon from './assets/x.svg';
 
@@ -125,6 +126,7 @@ function ThreadTags({ thread, onUpdate }) {
 
 function App() {
   const [threads, setThreads] = useState([]);
+  const [openThread, setOpenThread] = useState(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [url, setURL] = useState('');
@@ -236,7 +238,6 @@ function App() {
           {threads.map((thread) => {
             const icon = getPlatformIcon(thread);
             const displayDate = thread.published_at || thread.created_at;
-            const text = thread.summary || thread.content;
             const author = thread.author_name || thread.author_handle;
             return (
               <article key={thread.id} className="thread-card">
@@ -268,9 +269,22 @@ function App() {
                     </button>
                   </div>
 
-                  {(thread.title || !text) && <h3>{thread.title || 'Untitled item'}</h3>}
-
-                  {text && <p className="post-text">{text}</p>}
+                  <div className="thread-preview">
+                    <h3>
+                      <button
+                        className="thread-open"
+                        type="button"
+                        aria-haspopup="dialog"
+                        onClick={(event) => {
+                          event.currentTarget.focus({ preventScroll: true });
+                          setOpenThread(thread);
+                        }}
+                      >
+                        {thread.title || 'Untitled item'}
+                      </button>
+                    </h3>
+                    {thread.summary && <p className="thread-summary">{thread.summary}</p>}
+                  </div>
 
                   <div className="thread-meta">
                     {threadMetrics.map(({ name, icon, field, sourceField }) => {
@@ -295,6 +309,7 @@ function App() {
             );
           })}
         </main>
+        {openThread && <PostDialog thread={openThread} onClose={() => setOpenThread(null)} />}
       </div>
     </div>
   );

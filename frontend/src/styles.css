@@ -245,9 +245,88 @@ button {
   line-height: 1.5;
 }
 
+.thread-preview {
+  position: relative;
+  overflow-wrap: anywhere;
+}
+
+.thread-open {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  text-align: start;
+}
+
+.thread-open::after {
+  position: absolute;
+  inset: 0;
+  content: '';
+}
+
+.thread-preview:hover .thread-open {
+  text-decoration: underline;
+}
+
+.thread-summary {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
 .post-text {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.post-dialog {
+  width: min(640px, calc(100% - 32px));
+  max-height: min(780px, calc(100dvh - 32px));
+  padding: 0;
+  border: 1px solid #e8e8e8;
+  border-radius: 18px;
+  color: inherit;
+  background: #fff;
+  box-shadow: 0 16px 56px #171c2533;
+}
+
+.post-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.post-dialog::backdrop {
+  background: #171c2559;
+}
+
+body:has(.post-dialog[open]) {
+  overflow: hidden;
+}
+
+.post-dialog-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 20px;
+  border-bottom: 1px solid #efefef;
+}
+
+.post-dialog-header h2 {
+  margin: 0;
+  font-size: 20px;
+  overflow-wrap: anywhere;
+}
+
+.post-dialog-body {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 18px 20px;
+}
+
+.post-dialog-body p {
+  margin: 0;
 }
 
 .thread-meta {
