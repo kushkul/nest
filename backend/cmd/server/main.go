@@ -5,11 +5,13 @@ import (
 	"flag"
 	"log"
 	"os"
+	"strings"
 
 	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"
 	"nest-backend/internal/db"
 	"nest-backend/internal/handlers"
+	"nest-backend/internal/summary"
 	"nest-backend/internal/xapi"
 	"nest-backend/migrations"
 )
@@ -48,7 +50,16 @@ func main() {
 	}))
 
 	xClient := xapi.NewClient(os.Getenv("X_BEARER_TOKEN"), features.XFetchAuthorProfile)
-	threadHandler := handlers.NewThreadHandler(pool, xClient)
+	var summaryProviders []summary.Provider
+	if features.ExternalPostSummarization {
+		if key := strings.TrimSpace(os.Getenv("OPENROUTER_API_KEY")); key != "" {
+			summaryProviders = append(summaryProviders, summary.NewOpenRouter(key))
+		}
+		if key := strings.TrimSpace(os.Getenv("GROQ_API_KEY")); key != "" {
+			summaryProviders = append(summaryProviders, summary.NewGroq(key))
+		}
+	}
+	threadHandler := handlers.NewThreadHandler(pool, xClient, summary.NewService(summaryProviders...))
 
 	router.GET("/health", func(c *gin.Context) {
 		c.JSON(200, gin.H{"status": "ok"})

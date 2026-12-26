@@ -8,7 +8,8 @@ import (
 )
 
 type featureFlags struct {
-	XFetchAuthorProfile bool `json:"x_fetch_author_profile"`
+	XFetchAuthorProfile       bool `json:"x_fetch_author_profile"`
+	ExternalPostSummarization bool `json:"external_post_summarization"`
 }
 
 func loadFeatureFlags(path string) (featureFlags, error) {

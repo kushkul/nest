@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"regexp"
@@ -12,16 +13,22 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"nest-backend/internal/db"
 	"nest-backend/internal/models"
+	"nest-backend/internal/summary"
 	"nest-backend/internal/xapi"
 )
 
 type ThreadHandler struct {
-	Pool *pgxpool.Pool
-	x    *xapi.Client
+	Pool       *pgxpool.Pool
+	x          *xapi.Client
+	summarizer postSummarizer
 }
 
-func NewThreadHandler(pool *pgxpool.Pool, x *xapi.Client) *ThreadHandler {
-	return &ThreadHandler{Pool: pool, x: x}
+type postSummarizer interface {
+	Summarize(context.Context, string) summary.Preview
+}
+
+func NewThreadHandler(pool *pgxpool.Pool, x *xapi.Client, summarizer postSummarizer) *ThreadHandler {
+	return &ThreadHandler{Pool: pool, x: x, summarizer: summarizer}
 }
 
 func (h *ThreadHandler) ListThreads(c *gin.Context) {
@@ -105,6 +112,10 @@ func (h *ThreadHandler) FetchThread(c *gin.Context) {
 	if thread.AuthorHandle == "" && handle != "" && !strings.EqualFold(handle, "i") {
 		thread.AuthorHandle = "@" + handle
 	}
+
+	preview := h.summarizer.Summarize(ctx, thread.Content)
+	thread.Title = preview.Title
+	thread.Summary = preview.Summary
 
 	created, err := db.CreateThread(ctx, h.Pool, thread)
 	if errors.Is(err, pgx.ErrNoRows) {
