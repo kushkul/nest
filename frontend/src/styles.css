@@ -213,6 +213,16 @@ button {
   white-space: nowrap;
 }
 
+.source-link {
+  display: inline-flex;
+  border-radius: 2px;
+  outline-offset: 3px;
+}
+
+.source-link:hover {
+  opacity: 0.7;
+}
+
 .source-icon {
   inline-size: 0.75em;
   block-size: 0.75em;

@@ -32,15 +32,18 @@ const platformIcons = new Map([
   ['reddit', { src: redditIcon, name: 'Reddit' }],
 ]);
 
-function getPlatformIcon({ platform, url }) {
-  if (platform) return platformIcons.get(platform.toLowerCase());
-
-  let hostname;
+function getSourceURL(url) {
   try {
-    hostname = new URL(url).hostname;
+    const source = new URL(url);
+    if (source.protocol === 'https:' || source.protocol === 'http:') return source;
   } catch {
     return;
   }
+}
+
+function getPlatformIcon(platform, source) {
+  if (platform) return platformIcons.get(platform.toLowerCase());
+  const hostname = source?.hostname || '';
   if (/(^|\.)reddit\.com$/.test(hostname) || hostname === 'redd.it') return platformIcons.get('reddit');
   if (/(^|\.)(x|twitter)\.com$/.test(hostname)) return platformIcons.get('x');
 }
@@ -245,7 +248,8 @@ function App() {
             <p className="thread-list-message">No saved threads yet.</p>
           )}
           {threads.map((thread) => {
-            const icon = getPlatformIcon(thread);
+            const source = getSourceURL(thread.url);
+            const icon = getPlatformIcon(thread.platform, source);
             const displayDate = thread.published_at || thread.created_at;
             const author = thread.author_name || thread.author_handle;
             return (
@@ -267,7 +271,13 @@ function App() {
                         {icon && (
                           <>
                             <span aria-hidden="true">·</span>
-                            <img className="source-icon" src={icon.src} alt={icon.name} width="12" height="12" />
+                            {source ? (
+                              <a className="source-link" href={source.href} target="_blank" rel="noopener noreferrer" aria-label={`Open original post on ${icon.name}`}>
+                                <img className="source-icon" src={icon.src} alt="" width="12" height="12" />
+                              </a>
+                            ) : (
+                              <img className="source-icon" src={icon.src} alt={icon.name} width="12" height="12" />
+                            )}
                           </>
                         )}
                       </span>
