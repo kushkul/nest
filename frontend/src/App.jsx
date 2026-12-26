@@ -14,9 +14,18 @@ const apiURL = (import.meta.env.VITE_API_URL || 'http://localhost:8080').replace
 const dateFormat = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
 const countFormat = new Intl.NumberFormat(undefined, { notation: 'compact' });
 const threadMetrics = [
-  { name: 'Likes', icon: '♡', field: 'likes_count', sourceField: 'like_count' },
-  { name: 'Replies', icon: '💬', field: 'comments_count', sourceField: 'reply_count' },
-  { name: 'Views', icon: '👁', field: 'views_count', sourceField: 'impression_count' },
+  {
+    name: 'Likes', field: 'likes_count', sourceField: 'like_count',
+    path: 'M8 13.5 2.7 8.4a3.3 3.3 0 0 1 4.7-4.7l.6.6.6-.6a3.3 3.3 0 0 1 4.7 4.7Z',
+  },
+  {
+    name: 'Replies', field: 'comments_count', sourceField: 'reply_count',
+    path: 'M13.8 7.4a5.8 5.8 0 0 1-5.8 5.8 6.5 6.5 0 0 1-2-.3L2.5 14l1.1-3a5.8 5.8 0 1 1 10.2-3.6Z',
+  },
+  {
+    name: 'Views', field: 'views_count', sourceField: 'impression_count',
+    path: 'M2 8s2-4.6 6-4.6S14 8 14 8s-2 4.6-6 4.6S2 8 2 8Zm8 0a2 2 0 1 0-4 0 2 2 0 0 0 4 0Z',
+  },
 ];
 const platformIcons = new Map([
   ['x', { src: xIcon, name: 'X' }],
@@ -287,12 +296,16 @@ function App() {
                   </div>
 
                   <div className="thread-meta">
-                    {threadMetrics.map(({ name, icon, field, sourceField }) => {
+                    {threadMetrics.map(({ name, path, field, sourceField }) => {
                       const count = thread.public_metrics ? thread.public_metrics[sourceField] : thread[field];
                       if (count == null) return null;
                       return (
-                        <span key={field} className="meta-metric" aria-label={`${name} ${count}`}>
-                          {icon} {countFormat.format(count)}
+                        <span key={field} className="meta-metric" title={name}>
+                          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinejoin="round" aria-hidden="true">
+                            <path d={path} />
+                          </svg>
+                          <span className="metric-name">{name}{' '}</span>
+                          <span className="metric-count">{countFormat.format(count)}</span>
                         </span>
                       );
                     })}
