@@ -1,3 +1,4 @@
 {
-  "x_fetch_author_profile": false
+  "x_fetch_author_profile": false,
+  "external_post_summarization": false
 }
