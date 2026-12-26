@@ -10,6 +10,7 @@ import (
 type featureFlags struct {
 	XFetchAuthorProfile       bool `json:"x_fetch_author_profile"`
 	ExternalPostSummarization bool `json:"external_post_summarization"`
+	ExternalPostTagging       bool `json:"external_post_tagging"`
 }
 
 func loadFeatureFlags(path string) (featureFlags, error) {

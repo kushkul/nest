@@ -12,6 +12,7 @@ import (
 	"nest-backend/internal/db"
 	"nest-backend/internal/handlers"
 	"nest-backend/internal/summary"
+	"nest-backend/internal/tagging"
 	"nest-backend/internal/xapi"
 	"nest-backend/migrations"
 )
@@ -50,22 +51,15 @@ func main() {
 	}))
 
 	xClient := xapi.NewClient(os.Getenv("X_BEARER_TOKEN"), features.XFetchAuthorProfile)
-	var summaryProviders []summary.Provider
-	if features.ExternalPostSummarization {
-		if key := strings.TrimSpace(os.Getenv("OPENROUTER_API_KEY")); key != "" {
-			summaryProviders = append(summaryProviders, summary.NewOpenRouter(key))
-		}
-		if key := strings.TrimSpace(os.Getenv("GROQ_API_KEY")); key != "" {
-			summaryProviders = append(summaryProviders, summary.NewGroq(key))
-		}
-	}
-	threadHandler := handlers.NewThreadHandler(pool, xClient, summary.NewService(summaryProviders...))
+	summarizer, tagger := newInferenceServices(features)
+	threadHandler := handlers.NewThreadHandler(pool, xClient, summarizer, tagger)
 
 	router.GET("/health", func(c *gin.Context) {
 		c.JSON(200, gin.H{"status": "ok"})
 	})
 
 	router.GET("/api/threads", threadHandler.ListThreads)
+	router.GET("/api/features", threadHandler.ImportFeatures)
 	router.GET("/api/threads/search", threadHandler.SearchThreads)
 	router.POST("/api/threads/fetch", threadHandler.FetchThread)
 	router.PUT("/api/threads/:id/tags", threadHandler.UpdateTags)
@@ -73,4 +67,31 @@ func main() {
 	if err := router.Run(":" + port); err != nil {
 		log.Fatalf("failed to start server: %v", err)
 	}
+}
+
+func newInferenceServices(features featureFlags) (*summary.Service, handlers.PostTagger) {
+	var providers []*summary.ChatProvider
+	if features.ExternalPostSummarization || features.ExternalPostTagging {
+		if key := strings.TrimSpace(os.Getenv("OPENROUTER_API_KEY")); key != "" {
+			providers = append(providers, summary.NewOpenRouter(key))
+		}
+		if key := strings.TrimSpace(os.Getenv("GROQ_API_KEY")); key != "" {
+			providers = append(providers, summary.NewGroq(key))
+		}
+	}
+	var summaryProviders []summary.Provider
+	var tagProviders []tagging.Provider
+	for _, provider := range providers {
+		if features.ExternalPostSummarization {
+			summaryProviders = append(summaryProviders, provider)
+		}
+		if features.ExternalPostTagging {
+			tagProviders = append(tagProviders, provider)
+		}
+	}
+	var tagger handlers.PostTagger
+	if len(tagProviders) > 0 {
+		tagger = tagging.NewService(tagProviders...)
+	}
+	return summary.NewService(summaryProviders...), tagger
 }

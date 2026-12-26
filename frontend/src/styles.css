@@ -56,9 +56,21 @@ button {
 }
 
 .fetch-form {
+  display: grid;
+  gap: 10px;
+}
+
+.fetch-row {
   display: flex;
   align-items: center;
   gap: 12px;
+}
+
+.import-tags summary {
+  width: fit-content;
+  cursor: pointer;
+  font-size: 13px;
+  color: #4d535b;
 }
 
 .input-wrap {
@@ -450,7 +462,7 @@ body:has(.post-dialog[open]) {
 }
 
 @media (max-width: 760px) {
-  .fetch-form,
+  .fetch-row,
   .toolbar {
     flex-direction: column;
     align-items: stretch;

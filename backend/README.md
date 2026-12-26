@@ -37,6 +37,8 @@ The server reads [feature-flags.json](feature-flags.json) from its working direc
 
 Set `external_post_summarization` to `true` and restart the server to enable external inference for titles and summaries. The checked-in value is `false`, and an absent flag also defaults to `false`. While disabled, Nest builds previews from the original text even if provider keys are configured.
 
+Set `external_post_tagging` to `true` and restart the server to enable AI tag assignment on new imports. It defaults to `false`. With a provider configured, Nest tries OpenRouter then Groq and saves up to three tags already used in the library. The import still saves if the catalog is empty or no provider selects valid tags. While auto-tagging is disabled or no provider is configured, users can add optional tags when fetching a post.
+
 Use `go run ./cmd/server -feature-flags /path/to/feature-flags.json` to load a file from a different location.
 
 ## Run
@@ -61,12 +63,15 @@ curl http://localhost:8080/health
 | Method | Endpoint | Purpose |
 |---|---|---|
 | `GET` | `/health` | Health check |
+| `GET` | `/api/features` | Effective auto-tagging setting for the import form |
 | `GET` | `/api/threads` | List saved threads |
 | `GET` | `/api/threads/search?q=...` | Search saved threads |
 | `POST` | `/api/threads/fetch` | Fetch and save an X post |
 | `PUT` | `/api/threads/:id/tags` | Replace an item's tags |
 
 Send `{"tags":["Go","Developer tools"]}` to replace the tags. Send `{"tags":[]}` to clear them.
+
+`POST /api/threads/fetch` also accepts an optional `tags` array in manual mode. Nest trims tags and removes duplicates case-insensitively before saving them with the post.
 
 Generate an app-only bearer token in the [X Developer Console](https://console.x.com/), ensure the app has API read access and credits, and set `X_BEARER_TOKEN` in `backend/.env`. Restart the backend after updating the file. Imports use [X Post Lookup](https://docs.x.com/x-api/posts/get-post-by-id) and store the post text, publication time, and public metrics as of the import.
 

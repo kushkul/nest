@@ -47,8 +47,7 @@ func TestSummarizeProviderFallback(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			var calls []string
-			setup := func(provider Provider, result response, key, model, endpoint string, wantRouting bool) Provider {
-				chat := provider.(*chatProvider)
+			setup := func(chat *ChatProvider, result response, key, model, endpoint string, wantRouting bool) Provider {
 				chat.client.Transport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
 					defer req.Body.Close()
 					calls = append(calls, chat.Name())

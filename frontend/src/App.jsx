@@ -48,8 +48,8 @@ function getPlatformIcon(platform, source) {
   if (/(^|\.)(x|twitter)\.com$/.test(hostname)) return platformIcons.get('x');
 }
 
-async function threadRequest(path = '', { method = 'GET', body, signal } = {}) {
-  const response = await fetch(`${apiURL}/api/threads${path}`, {
+async function apiRequest(path, { method = 'GET', body, signal } = {}) {
+  const response = await fetch(`${apiURL}/api${path}`, {
     method,
     signal,
     headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
@@ -60,6 +60,10 @@ async function threadRequest(path = '', { method = 'GET', body, signal } = {}) {
     throw new Error(data?.error || 'The server could not complete the request.');
   }
   return data;
+}
+
+function threadRequest(path = '', options) {
+  return apiRequest(`/threads${path}`, options);
 }
 
 function ThreadTags({ thread, onUpdate }) {
@@ -142,6 +146,8 @@ function App() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [url, setURL] = useState('');
+  const [importTags, setImportTags] = useState('');
+  const [autoTagging, setAutoTagging] = useState(null);
   const [fetching, setFetching] = useState(false);
   const [fetchError, setFetchError] = useState('');
   const [fetchMessage, setFetchMessage] = useState('');
@@ -159,18 +165,29 @@ function App() {
       }
     }
     loadThreads();
+
+    apiRequest('/features', { signal: controller.signal })
+      .then((features) => {
+        if (!controller.signal.aborted) setAutoTagging(features.external_post_tagging === true);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setAutoTagging(false);
+      });
+
     return () => controller.abort();
   }, []);
 
   async function fetchThread(event) {
     event.preventDefault();
-    if (loading || fetching || !url.trim()) return;
+    if (loading || autoTagging === null || fetching || !url.trim()) return;
 
     setFetching(true);
     setFetchError('');
     setFetchMessage('');
     try {
-      const { thread, message } = await threadRequest('/fetch', { method: 'POST', body: { url } });
+      const body = { url };
+      if (!autoTagging && importTags.trim()) body.tags = importTags.split(/\r?\n/);
+      const { thread, message } = await threadRequest('/fetch', { method: 'POST', body });
       setThreads((current) => {
         if (current.some((item) => item.id === thread.id)) {
           return current.map((item) => item.id === thread.id ? thread : item);
@@ -178,6 +195,7 @@ function App() {
         return [thread, ...current];
       });
       setURL('');
+      setImportTags('');
       setFetchMessage(message);
     } catch (error) {
       setFetchError(error.message);
@@ -195,20 +213,31 @@ function App() {
       <div className="dashboard">
         <header className="topbar">
           <form className="fetch-form" onSubmit={fetchThread}>
-            <div className="input-wrap">
-              <input
-                type="url"
-                placeholder="Paste an X post URL"
-                aria-label="X post URL"
-                value={url}
-                onChange={(event) => setURL(event.target.value)}
-                disabled={fetching}
-                required
-              />
+            <div className="fetch-row">
+              <div className="input-wrap">
+                <input
+                  type="url"
+                  placeholder="Paste an X post URL"
+                  aria-label="X post URL"
+                  value={url}
+                  onChange={(event) => setURL(event.target.value)}
+                  disabled={fetching}
+                  required
+                />
+              </div>
+              <button className="primary-btn" disabled={loading || autoTagging === null || fetching}>
+                {fetching ? 'Fetching…' : 'Fetch post'}
+              </button>
             </div>
-            <button className="primary-btn" disabled={loading || fetching}>
-              {fetching ? 'Fetching…' : 'Fetch post'}
-            </button>
+            {autoTagging === false && (
+              <details className="import-tags">
+                <summary>Tags (optional)</summary>
+                <div className="tag-editor">
+                  <label htmlFor="import-tags">One tag per line</label>
+                  <textarea id="import-tags" rows={3} value={importTags} onChange={(event) => setImportTags(event.target.value)} disabled={fetching} />
+                </div>
+              </details>
+            )}
           </form>
         </header>
         {fetchError && <p className="thread-list-message" role="alert">{fetchError}</p>}
