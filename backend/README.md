@@ -28,14 +28,18 @@ The PostgreSQL driver reads the exported `PG*` variables in [.env.example](.env.
 | `DATABASE_URL` | Unset | Optional PostgreSQL connection string. Its settings take precedence over the corresponding `PG*` variables. |
 | `PORT` | `8080` | HTTP listening port |
 | `X_BEARER_TOKEN` | Unset | App-only bearer token required to import public X posts |
-| `OPENROUTER_API_KEY` | Unset | Optional primary provider for post titles and summaries using `openrouter/free` |
-| `GROQ_API_KEY` | Unset | Optional backup provider for post titles and summaries using `openai/gpt-oss-20b` |
+| `OPENAI_API_KEY` | Unset | Optional first-choice provider for post titles and summaries. OpenAI API billing applies. |
+| `OPENAI_SUMMARY_MODEL` | `gpt-6-luna` | OpenAI model for post previews. Use a model that supports Structured Outputs on Chat Completions. |
+| `OPENROUTER_API_KEY` | Unset | Optional provider for post previews and auto-tagging using `openrouter/free` |
+| `GROQ_API_KEY` | Unset | Optional backup provider for post previews and auto-tagging using `openai/gpt-oss-20b` |
 
 ## Feature flags
 
 The server reads [feature-flags.json](feature-flags.json) from its working directory at startup. To enable X author profile lookup for new imports, set `x_fetch_author_profile` to `true` and restart the server. The flag defaults to `false` if the file or key is absent.
 
 Set `external_post_summarization` to `true` and restart the server to enable external inference for titles and summaries. The checked-in value is `false`, and an absent flag also defaults to `false`. While disabled, Nest builds previews from the original text even if provider keys are configured.
+
+Set `external_post_tagging` to `true` and restart the server to enable AI tag assignment on new imports. It defaults to `false`. With a provider configured, Nest tries OpenRouter then Groq and saves up to three tags already used in the library. The import still saves if the catalog is empty or no provider selects valid tags. While auto-tagging is disabled or no provider is configured, users can add optional tags when fetching a post.
 
 Use `go run ./cmd/server -feature-flags /path/to/feature-flags.json` to load a file from a different location.
 
@@ -61,6 +65,7 @@ curl http://localhost:8080/health
 | Method | Endpoint | Purpose |
 |---|---|---|
 | `GET` | `/health` | Health check |
+| `GET` | `/api/features` | Effective auto-tagging setting for the import form |
 | `GET` | `/api/threads` | List saved threads |
 | `GET` | `/api/threads/search?q=...` | Search saved threads |
 | `POST` | `/api/threads/fetch` | Fetch and save an X post |
@@ -68,9 +73,11 @@ curl http://localhost:8080/health
 
 Send `{"tags":["Go","Developer tools"]}` to replace the tags. Send `{"tags":[]}` to clear them.
 
+`POST /api/threads/fetch` also accepts an optional `tags` array in manual mode. Nest trims tags and removes duplicates case-insensitively before saving them with the post.
+
 Generate an app-only bearer token in the [X Developer Console](https://console.x.com/), ensure the app has API read access and credits, and set `X_BEARER_TOKEN` in `backend/.env`. Restart the backend after updating the file. Imports use [X Post Lookup](https://docs.x.com/x-api/posts/get-post-by-id) and store the post text, publication time, and public metrics as of the import.
 
-New imports store a title and summary alongside the original text. When `external_post_summarization` is enabled, the backend sends the post text to OpenRouter first if its key is configured, then tries Groq if OpenRouter is unavailable, rate-limited, or returns an invalid preview. Set up Groq on its Free plan to keep that provider's usage free. Each provider attempt has a five-second timeout. The import uses excerpts when external summarization is disabled or no configured provider succeeds. The prompt is in [internal/summary/prompt.go](internal/summary/prompt.go).
+New imports store a title and summary alongside the original text. When `external_post_summarization` is enabled, Nest tries configured providers in this order: OpenAI, OpenRouter, then Groq. To use OpenAI, set `OPENAI_API_KEY` in `backend/.env` and restart the backend. That key applies only to summarization. Nest uses `gpt-6-luna` with reasoning disabled for short previews. Set `OPENAI_SUMMARY_MODEL` in `backend/.env` to choose another supported model, which uses its own reasoning defaults. Each provider attempt has a five-second timeout. If a provider is unavailable, rate-limited, or returns an invalid preview, Nest tries the next provider. The import uses excerpts when external summarization is disabled or no configured provider succeeds. The prompt is in [internal/summary/prompt.go](internal/summary/prompt.go).
 
 By default, the card displays the handle from the pasted URL when available. Enabling author profile lookup fetches the author's display name and handle from X. X bills the profile as an additional user read. [X API pricing](https://docs.x.com/x-api/getting-started/pricing)
 

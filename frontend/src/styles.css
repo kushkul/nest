@@ -56,9 +56,21 @@ button {
 }
 
 .fetch-form {
+  display: grid;
+  gap: 10px;
+}
+
+.fetch-row {
   display: flex;
   align-items: center;
   gap: 12px;
+}
+
+.import-tags summary {
+  width: fit-content;
+  cursor: pointer;
+  font-size: 13px;
+  color: #4d535b;
 }
 
 .input-wrap {
@@ -213,6 +225,16 @@ button {
   white-space: nowrap;
 }
 
+.source-link {
+  display: inline-flex;
+  border-radius: 2px;
+  outline-offset: 3px;
+}
+
+.source-link:hover {
+  opacity: 0.7;
+}
+
 .source-icon {
   inline-size: 0.75em;
   block-size: 0.75em;
@@ -245,9 +267,124 @@ button {
   line-height: 1.5;
 }
 
+.thread-preview {
+  position: relative;
+  overflow-wrap: anywhere;
+}
+
+.thread-open {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  text-align: start;
+}
+
+.thread-open::after {
+  position: absolute;
+  inset: 0;
+  content: '';
+}
+
+.thread-preview:hover .thread-open {
+  text-decoration: underline;
+}
+
+.thread-summary {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
 .post-text {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.post-dialog {
+  width: min(640px, calc(100% - 32px));
+  min-height: min(160px, calc(100dvh - 32px));
+  max-height: min(780px, calc(100dvh - 32px));
+  padding: 0;
+  border: 1px solid #e8e8e8;
+  border-radius: 18px;
+  color: inherit;
+  background: #fff;
+  box-shadow: 0 16px 56px #171c2533;
+}
+
+.post-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.post-dialog::backdrop {
+  background: #171c2559;
+}
+
+body:has(.post-dialog[open]) {
+  overflow: hidden;
+}
+
+.post-dialog-header {
+  display: flex;
+  flex-shrink: 0;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 20px;
+  border-bottom: 1px solid #efefef;
+}
+
+.post-dialog-header h2 {
+  margin: 0;
+  font-size: 20px;
+  overflow-wrap: anywhere;
+}
+
+.post-dialog-close {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #a12823;
+}
+
+.post-dialog-close span {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #ffe0de;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.post-dialog-close:hover span {
+  background: #ffcbc7;
+}
+
+.post-dialog-close:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -3px;
+}
+
+.post-dialog-body {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 18px 20px;
+}
+
+.post-dialog-body p {
+  margin: 0;
 }
 
 .thread-meta {
@@ -258,6 +395,21 @@ button {
   font-size: 14px;
   flex-wrap: wrap;
   margin-bottom: 10px;
+}
+
+.meta-metric {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.metric-name {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .thread-footer {
@@ -346,7 +498,7 @@ button {
 }
 
 @media (max-width: 760px) {
-  .fetch-form,
+  .fetch-row,
   .toolbar {
     flex-direction: column;
     align-items: stretch;

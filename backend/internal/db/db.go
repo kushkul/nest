@@ -113,6 +113,15 @@ func CreateThread(ctx context.Context, pool *pgxpool.Pool, thread models.Thread)
 			title = EXCLUDED.title,
 			content = EXCLUDED.content,
 			summary = EXCLUDED.summary,
+			tags = items.tags || ARRAY(
+				SELECT incoming.tag
+				FROM unnest(EXCLUDED.tags) WITH ORDINALITY AS incoming(tag, ord)
+				WHERE NOT EXISTS (
+					SELECT 1 FROM unnest(items.tags) AS existing(tag)
+					WHERE lower(existing.tag) = lower(incoming.tag)
+				)
+				ORDER BY incoming.ord
+			),
 			likes_count = EXCLUDED.likes_count,
 			comments_count = EXCLUDED.comments_count,
 			views_count = EXCLUDED.views_count,
@@ -127,6 +136,18 @@ func CreateThread(ctx context.Context, pool *pgxpool.Pool, thread models.Thread)
 		thread.PublishedAt, thread.PublicMetrics,
 	)
 	return scanThread(row)
+}
+
+func ListTags(ctx context.Context, pool *pgxpool.Pool) ([]string, error) {
+	rows, err := pool.Query(ctx, `
+		SELECT DISTINCT tag FROM public.items
+		CROSS JOIN LATERAL unnest(tags) AS item_tag(tag)
+		ORDER BY tag
+	`)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
 
 func UpdateThreadTags(ctx context.Context, pool *pgxpool.Pool, id int64, tags []string) (models.Thread, error) {

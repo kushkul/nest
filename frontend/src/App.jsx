@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import PostDialog from './PostDialog';
 import redditIcon from './assets/reddit.svg';
 import xIcon from './assets/x.svg';
 
@@ -13,30 +14,42 @@ const apiURL = (import.meta.env.VITE_API_URL || 'http://localhost:8080').replace
 const dateFormat = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
 const countFormat = new Intl.NumberFormat(undefined, { notation: 'compact' });
 const threadMetrics = [
-  { name: 'Likes', icon: '♡', field: 'likes_count', sourceField: 'like_count' },
-  { name: 'Replies', icon: '💬', field: 'comments_count', sourceField: 'reply_count' },
-  { name: 'Views', icon: '👁', field: 'views_count', sourceField: 'impression_count' },
+  {
+    name: 'Likes', field: 'likes_count', sourceField: 'like_count',
+    path: 'M8 13.5 2.7 8.4a3.3 3.3 0 0 1 4.7-4.7l.6.6.6-.6a3.3 3.3 0 0 1 4.7 4.7Z',
+  },
+  {
+    name: 'Replies', field: 'comments_count', sourceField: 'reply_count',
+    path: 'M13.8 7.4a5.8 5.8 0 0 1-5.8 5.8 6.5 6.5 0 0 1-2-.3L2.5 14l1.1-3a5.8 5.8 0 1 1 10.2-3.6Z',
+  },
+  {
+    name: 'Views', field: 'views_count', sourceField: 'impression_count',
+    path: 'M2 8s2-4.6 6-4.6S14 8 14 8s-2 4.6-6 4.6S2 8 2 8Zm8 0a2 2 0 1 0-4 0 2 2 0 0 0 4 0Z',
+  },
 ];
 const platformIcons = new Map([
   ['x', { src: xIcon, name: 'X' }],
   ['reddit', { src: redditIcon, name: 'Reddit' }],
 ]);
 
-function getPlatformIcon({ platform, url }) {
-  if (platform) return platformIcons.get(platform.toLowerCase());
-
-  let hostname;
+function getSourceURL(url) {
   try {
-    hostname = new URL(url).hostname;
+    const source = new URL(url);
+    if (source.protocol === 'https:' || source.protocol === 'http:') return source;
   } catch {
     return;
   }
+}
+
+function getPlatformIcon(platform, source) {
+  if (platform) return platformIcons.get(platform.toLowerCase());
+  const hostname = source?.hostname || '';
   if (/(^|\.)reddit\.com$/.test(hostname) || hostname === 'redd.it') return platformIcons.get('reddit');
   if (/(^|\.)(x|twitter)\.com$/.test(hostname)) return platformIcons.get('x');
 }
 
-async function threadRequest(path = '', { method = 'GET', body, signal } = {}) {
-  const response = await fetch(`${apiURL}/api/threads${path}`, {
+async function apiRequest(path, { method = 'GET', body, signal } = {}) {
+  const response = await fetch(`${apiURL}/api${path}`, {
     method,
     signal,
     headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
@@ -47,6 +60,10 @@ async function threadRequest(path = '', { method = 'GET', body, signal } = {}) {
     throw new Error(data?.error || 'The server could not complete the request.');
   }
   return data;
+}
+
+function threadRequest(path = '', options) {
+  return apiRequest(`/threads${path}`, options);
 }
 
 function ThreadTags({ thread, onUpdate }) {
@@ -125,9 +142,12 @@ function ThreadTags({ thread, onUpdate }) {
 
 function App() {
   const [threads, setThreads] = useState([]);
+  const [openThread, setOpenThread] = useState(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [url, setURL] = useState('');
+  const [importTags, setImportTags] = useState('');
+  const [autoTagging, setAutoTagging] = useState(null);
   const [fetching, setFetching] = useState(false);
   const [fetchError, setFetchError] = useState('');
   const [fetchMessage, setFetchMessage] = useState('');
@@ -145,18 +165,29 @@ function App() {
       }
     }
     loadThreads();
+
+    apiRequest('/features', { signal: controller.signal })
+      .then((features) => {
+        if (!controller.signal.aborted) setAutoTagging(features.external_post_tagging === true);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setAutoTagging(false);
+      });
+
     return () => controller.abort();
   }, []);
 
   async function fetchThread(event) {
     event.preventDefault();
-    if (loading || fetching || !url.trim()) return;
+    if (loading || autoTagging === null || fetching || !url.trim()) return;
 
     setFetching(true);
     setFetchError('');
     setFetchMessage('');
     try {
-      const { thread, message } = await threadRequest('/fetch', { method: 'POST', body: { url } });
+      const body = { url };
+      if (!autoTagging && importTags.trim()) body.tags = importTags.split(/\r?\n/);
+      const { thread, message } = await threadRequest('/fetch', { method: 'POST', body });
       setThreads((current) => {
         if (current.some((item) => item.id === thread.id)) {
           return current.map((item) => item.id === thread.id ? thread : item);
@@ -164,6 +195,7 @@ function App() {
         return [thread, ...current];
       });
       setURL('');
+      setImportTags('');
       setFetchMessage(message);
     } catch (error) {
       setFetchError(error.message);
@@ -181,20 +213,31 @@ function App() {
       <div className="dashboard">
         <header className="topbar">
           <form className="fetch-form" onSubmit={fetchThread}>
-            <div className="input-wrap">
-              <input
-                type="url"
-                placeholder="Paste an X post URL"
-                aria-label="X post URL"
-                value={url}
-                onChange={(event) => setURL(event.target.value)}
-                disabled={fetching}
-                required
-              />
+            <div className="fetch-row">
+              <div className="input-wrap">
+                <input
+                  type="url"
+                  placeholder="Paste an X post URL"
+                  aria-label="X post URL"
+                  value={url}
+                  onChange={(event) => setURL(event.target.value)}
+                  disabled={fetching}
+                  required
+                />
+              </div>
+              <button className="primary-btn" disabled={loading || autoTagging === null || fetching}>
+                {fetching ? 'Fetching…' : 'Fetch post'}
+              </button>
             </div>
-            <button className="primary-btn" disabled={loading || fetching}>
-              {fetching ? 'Fetching…' : 'Fetch post'}
-            </button>
+            {autoTagging === false && (
+              <details className="import-tags">
+                <summary>Tags (optional)</summary>
+                <div className="tag-editor">
+                  <label htmlFor="import-tags">One tag per line</label>
+                  <textarea id="import-tags" rows={3} value={importTags} onChange={(event) => setImportTags(event.target.value)} disabled={fetching} />
+                </div>
+              </details>
+            )}
           </form>
         </header>
         {fetchError && <p className="thread-list-message" role="alert">{fetchError}</p>}
@@ -234,9 +277,9 @@ function App() {
             <p className="thread-list-message">No saved threads yet.</p>
           )}
           {threads.map((thread) => {
-            const icon = getPlatformIcon(thread);
+            const source = getSourceURL(thread.url);
+            const icon = getPlatformIcon(thread.platform, source);
             const displayDate = thread.published_at || thread.created_at;
-            const text = thread.summary || thread.content;
             const author = thread.author_name || thread.author_handle;
             return (
               <article key={thread.id} className="thread-card">
@@ -257,7 +300,13 @@ function App() {
                         {icon && (
                           <>
                             <span aria-hidden="true">·</span>
-                            <img className="source-icon" src={icon.src} alt={icon.name} width="12" height="12" />
+                            {source ? (
+                              <a className="source-link" href={source.href} target="_blank" rel="noopener noreferrer" aria-label={`Open original post on ${icon.name}`}>
+                                <img className="source-icon" src={icon.src} alt="" width="12" height="12" />
+                              </a>
+                            ) : (
+                              <img className="source-icon" src={icon.src} alt={icon.name} width="12" height="12" />
+                            )}
                           </>
                         )}
                       </span>
@@ -268,17 +317,34 @@ function App() {
                     </button>
                   </div>
 
-                  {(thread.title || !text) && <h3>{thread.title || 'Untitled item'}</h3>}
-
-                  {text && <p className="post-text">{text}</p>}
+                  <div className="thread-preview">
+                    <h3>
+                      <button
+                        className="thread-open"
+                        type="button"
+                        aria-haspopup="dialog"
+                        onClick={(event) => {
+                          event.currentTarget.focus({ preventScroll: true });
+                          setOpenThread(thread);
+                        }}
+                      >
+                        {thread.title || 'Untitled item'}
+                      </button>
+                    </h3>
+                    {thread.summary && <p className="thread-summary">{thread.summary}</p>}
+                  </div>
 
                   <div className="thread-meta">
-                    {threadMetrics.map(({ name, icon, field, sourceField }) => {
+                    {threadMetrics.map(({ name, path, field, sourceField }) => {
                       const count = thread.public_metrics ? thread.public_metrics[sourceField] : thread[field];
                       if (count == null) return null;
                       return (
-                        <span key={field} className="meta-metric" aria-label={`${name} ${count}`}>
-                          {icon} {countFormat.format(count)}
+                        <span key={field} className="meta-metric" title={name}>
+                          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinejoin="round" aria-hidden="true">
+                            <path d={path} />
+                          </svg>
+                          <span className="metric-name">{name}{' '}</span>
+                          <span className="metric-count">{countFormat.format(count)}</span>
                         </span>
                       );
                     })}
@@ -295,6 +361,7 @@ function App() {
             );
           })}
         </main>
+        {openThread && <PostDialog thread={openThread} onClose={() => setOpenThread(null)} />}
       </div>
     </div>
   );

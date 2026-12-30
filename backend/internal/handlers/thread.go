@@ -21,14 +21,23 @@ type ThreadHandler struct {
 	Pool       *pgxpool.Pool
 	x          *xapi.Client
 	summarizer postSummarizer
+	tagger     PostTagger
 }
 
 type postSummarizer interface {
 	Summarize(context.Context, string) summary.Preview
 }
 
-func NewThreadHandler(pool *pgxpool.Pool, x *xapi.Client, summarizer postSummarizer) *ThreadHandler {
-	return &ThreadHandler{Pool: pool, x: x, summarizer: summarizer}
+type PostTagger interface {
+	Assign(context.Context, string, []string) []string
+}
+
+func NewThreadHandler(pool *pgxpool.Pool, x *xapi.Client, summarizer postSummarizer, tagger PostTagger) *ThreadHandler {
+	return &ThreadHandler{Pool: pool, x: x, summarizer: summarizer, tagger: tagger}
+}
+
+func (h *ThreadHandler) ImportFeatures(c *gin.Context) {
+	c.JSON(http.StatusOK, gin.H{"external_post_tagging": h.tagger != nil})
 }
 
 func (h *ThreadHandler) ListThreads(c *gin.Context) {
@@ -61,7 +70,8 @@ var postURLPattern = regexp.MustCompile(`(?i)^https?://(?:www\.|mobile\.)?(?:x\.
 
 func (h *ThreadHandler) FetchThread(c *gin.Context) {
 	var req struct {
-		URL string `json:"url"`
+		URL  string   `json:"url"`
+		Tags []string `json:"tags"`
 	}
 
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -78,6 +88,15 @@ func (h *ThreadHandler) FetchThread(c *gin.Context) {
 	match := postURLPattern.FindStringSubmatch(trimmedURL)
 	if match == nil {
 		c.JSON(400, gin.H{"error": "Enter an X or Twitter post URL"})
+		return
+	}
+	tags, err := normalizeTags(req.Tags)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if h.tagger != nil && len(tags) > 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Tags are assigned automatically during import"})
 		return
 	}
 
@@ -116,6 +135,15 @@ func (h *ThreadHandler) FetchThread(c *gin.Context) {
 	preview := h.summarizer.Summarize(ctx, thread.Content)
 	thread.Title = preview.Title
 	thread.Summary = preview.Summary
+	thread.Tags = tags
+	if h.tagger != nil {
+		existingTags, err := db.ListTags(ctx, h.Pool)
+		if err != nil {
+			_ = c.Error(err)
+		} else {
+			thread.Tags = h.tagger.Assign(ctx, thread.Content, existingTags)
+		}
+	}
 
 	created, err := db.CreateThread(ctx, h.Pool, thread)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -149,19 +177,10 @@ func (h *ThreadHandler) UpdateTags(c *gin.Context) {
 		return
 	}
 
-	tags := make([]string, 0, len(req.Tags))
-	seen := make(map[string]bool, len(req.Tags))
-	for _, tag := range req.Tags {
-		tag = strings.TrimSpace(tag)
-		if strings.ContainsAny(tag, "\x00\r\n") {
-			c.JSON(400, gin.H{"error": "Each tag must fit on one line and contain no null characters"})
-			return
-		}
-		key := strings.ToLower(tag)
-		if tag != "" && !seen[key] {
-			tags = append(tags, tag)
-			seen[key] = true
-		}
+	tags, err := normalizeTags(req.Tags)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
 	}
 
 	thread, err := db.UpdateThreadTags(c.Request.Context(), h.Pool, id, tags)
@@ -175,4 +194,21 @@ func (h *ThreadHandler) UpdateTags(c *gin.Context) {
 		return
 	}
 	c.JSON(200, thread)
+}
+
+func normalizeTags(input []string) ([]string, error) {
+	tags := make([]string, 0, len(input))
+	seen := make(map[string]bool, len(input))
+	for _, tag := range input {
+		tag = strings.TrimSpace(tag)
+		if strings.ContainsAny(tag, "\x00\r\n") {
+			return nil, errors.New("Each tag must fit on one line and contain no null characters")
+		}
+		key := strings.ToLower(tag)
+		if tag != "" && !seen[key] {
+			tags = append(tags, tag)
+			seen[key] = true
+		}
+	}
+	return tags, nil
 }
