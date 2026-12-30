@@ -41,19 +41,11 @@ func NewClient(token string, includeAuthorProfile bool) *Client {
 }
 
 type postResponse struct {
-	Data struct {
-		ID                 string           `json:"id"`
-		Text               string           `json:"text"`
-		AuthorID           string           `json:"author_id"`
-		CreatedAt          *time.Time       `json:"created_at"`
-		PublicMetrics      map[string]int64 `json:"public_metrics"`
-		EditHistoryPostIDs []string         `json:"edit_history_post_ids"`
-		NotePost           struct {
-			Text string `json:"text"`
-		} `json:"note_post"`
-	} `json:"data"`
+	Data     post `json:"data"`
 	Includes struct {
-		Users []struct {
+		Posts  []post `json:"posts"`
+		Tweets []post `json:"tweets"`
+		Users  []struct {
 			ID       string `json:"id"`
 			Name     string `json:"name"`
 			Username string `json:"username"`
@@ -64,71 +56,67 @@ type postResponse struct {
 	} `json:"errors"`
 }
 
-func (c *Client) FetchPost(ctx context.Context, id string) (models.Thread, error) {
+type FetchedPost struct {
+	models.Thread
+	Photos []models.ImportedImage
+}
+
+func (c *Client) FetchPost(ctx context.Context, id string) (FetchedPost, error) {
 	if c.token == "" {
-		return models.Thread{}, ErrNotConfigured
+		return FetchedPost{}, ErrNotConfigured
 	}
 
 	fields := url.Values{
-		"post.fields": {"created_at,note_post,public_metrics"},
+		"post.fields": {"article_title,attachments,created_at,entities,note_post,public_metrics"},
+		"expansions":  {"referenced_posts"},
 	}
 	if c.includeAuthorProfile {
-		fields.Set("expansions", "author_id")
+		fields.Set("expansions", fields.Get("expansions")+",author_id")
 		fields.Set("user.fields", "name,username")
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.x.com/2/tweets/"+url.PathEscape(id)+"?"+fields.Encode(), nil)
+	resp, err := c.get(ctx, "/2/tweets/"+url.PathEscape(id), fields)
 	if err != nil {
-		return models.Thread{}, fmt.Errorf("build X lookup request: %w", err)
-	}
-	req.Header.Set("Authorization", "Bearer "+c.token)
-
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return models.Thread{}, fmt.Errorf("request X post: %w", err)
+		return FetchedPost{}, fmt.Errorf("request X post: %w", err)
 	}
 	defer resp.Body.Close()
 
 	switch resp.StatusCode {
 	case http.StatusOK:
 	case http.StatusNotFound:
-		return models.Thread{}, ErrUnavailable
+		return FetchedPost{}, ErrUnavailable
 	case http.StatusTooManyRequests:
-		return models.Thread{}, ErrRateLimit
+		return FetchedPost{}, ErrRateLimit
 	case http.StatusUnauthorized, http.StatusForbidden:
-		return models.Thread{}, ErrAccess
+		return FetchedPost{}, ErrAccess
 	case http.StatusPaymentRequired:
-		return models.Thread{}, ErrCredits
+		return FetchedPost{}, ErrCredits
 	default:
-		return models.Thread{}, fmt.Errorf("X lookup returned HTTP %d", resp.StatusCode)
+		return FetchedPost{}, fmt.Errorf("X lookup returned HTTP %d", resp.StatusCode)
 	}
 
 	var result postResponse
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&result); err != nil {
-		return models.Thread{}, fmt.Errorf("decode X post: %w", err)
+		return FetchedPost{}, fmt.Errorf("decode X post: %w", err)
 	}
 	post := result.Data
 	if post.ID == "" {
 		for _, problem := range result.Errors {
 			switch problem.Type {
 			case "https://api.x.com/2/problems/resource-not-found", "https://api.x.com/2/problems/not-authorized-for-resource":
-				return models.Thread{}, ErrUnavailable
+				return FetchedPost{}, ErrUnavailable
 			}
 		}
 	}
-	content := post.Text
-	if post.NotePost.Text != "" {
-		content = post.NotePost.Text
-	}
 	matchesID := post.ID == id || (post.ID != "" && slices.Contains(post.EditHistoryPostIDs, id))
-	if !matchesID || content == "" || len(post.PublicMetrics) == 0 {
-		return models.Thread{}, errors.New("X lookup did not return the requested post with public metrics")
+	if !matchesID || len(post.PublicMetrics) == 0 {
+		return FetchedPost{}, errors.New("X lookup did not return the requested post with public metrics")
 	}
 
 	thread := models.Thread{
 		XID:           id,
-		URL:           "https://x.com/i/web/status/" + id,
+		URL:           postURL(id),
 		Kind:          "post",
-		Content:       content,
+		Content:       post.content(),
 		Tags:          []string{},
 		Status:        "yet_to_visit",
 		PublishedAt:   post.CreatedAt,
@@ -148,5 +136,16 @@ func (c *Client) FetchPost(ctx context.Context, id string) (models.Thread, error
 			}
 		}
 	}
-	return thread, nil
+	attachments, photos := c.fetchAttachments(ctx, id, result)
+	thread.Attachments = attachments
+	return FetchedPost{Thread: thread, Photos: photos}, nil
+}
+
+func (c *Client) get(ctx context.Context, path string, fields url.Values) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.x.com"+path+"?"+fields.Encode(), nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.token)
+	return c.http.Do(req)
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -22,6 +23,7 @@ type ThreadHandler struct {
 	x          *xapi.Client
 	summarizer postSummarizer
 	tagger     PostTagger
+	imageDir   string
 }
 
 type postSummarizer interface {
@@ -32,8 +34,8 @@ type PostTagger interface {
 	Assign(context.Context, string, []string) []string
 }
 
-func NewThreadHandler(pool *pgxpool.Pool, x *xapi.Client, summarizer postSummarizer, tagger PostTagger) *ThreadHandler {
-	return &ThreadHandler{Pool: pool, x: x, summarizer: summarizer, tagger: tagger}
+func NewThreadHandler(pool *pgxpool.Pool, x *xapi.Client, summarizer postSummarizer, tagger PostTagger, imageDir string) *ThreadHandler {
+	return &ThreadHandler{Pool: pool, x: x, summarizer: summarizer, tagger: tagger, imageDir: imageDir}
 }
 
 func (h *ThreadHandler) ImportFeatures(c *gin.Context) {
@@ -113,7 +115,7 @@ func (h *ThreadHandler) FetchThread(c *gin.Context) {
 		return
 	}
 
-	thread, err := h.x.FetchPost(ctx, postID)
+	fetched, err := h.x.FetchPost(ctx, postID)
 	if err != nil {
 		switch {
 		case errors.Is(err, xapi.ErrUnavailable):
@@ -128,6 +130,7 @@ func (h *ThreadHandler) FetchThread(c *gin.Context) {
 		return
 	}
 
+	thread := fetched.Thread
 	if thread.AuthorHandle == "" && handle != "" && !strings.EqualFold(handle, "i") {
 		thread.AuthorHandle = "@" + handle
 	}
@@ -145,7 +148,13 @@ func (h *ThreadHandler) FetchThread(c *gin.Context) {
 		}
 	}
 
-	created, err := db.CreateThread(ctx, h.Pool, thread)
+	photos, err := xapi.SaveLocalImages(h.imageDir, postID, fetched.Photos)
+	if err != nil {
+		_ = c.Error(err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Could not save the X photos"})
+		return
+	}
+	created, err := db.CreateThread(ctx, h.Pool, thread, photos)
 	if errors.Is(err, pgx.ErrNoRows) {
 		c.JSON(409, gin.H{"error": "This post is already saved"})
 		return
@@ -160,6 +169,45 @@ func (h *ThreadHandler) FetchThread(c *gin.Context) {
 		"message": "Post saved",
 		"thread":  created,
 	})
+}
+
+func (h *ThreadHandler) GetImage(c *gin.Context) {
+	id, idErr := strconv.ParseInt(c.Param("id"), 10, 64)
+	position, positionErr := strconv.Atoi(c.Param("position"))
+	if idErr != nil || id <= 0 || positionErr != nil || position < 1 || position > 3 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid image ID"})
+		return
+	}
+	image, err := db.GetThreadImage(c.Request.Context(), h.Pool, id, position)
+	if errors.Is(err, pgx.ErrNoRows) {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Image not found"})
+		return
+	}
+	if err != nil {
+		_ = c.Error(err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Could not load image"})
+		return
+	}
+	file, err := xapi.OpenLocalImage(h.imageDir, image.Path)
+	if errors.Is(err, os.ErrNotExist) {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Image not found"})
+		return
+	}
+	if err != nil {
+		_ = c.Error(err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Could not load image"})
+		return
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Could not read image file"})
+		return
+	}
+	c.Header("X-Content-Type-Options", "nosniff")
+	c.Header("Cache-Control", "private, max-age=86400")
+	c.Header("Content-Type", image.ContentType)
+	http.ServeContent(c.Writer, c.Request, info.Name(), info.ModTime(), file)
 }
 
 func (h *ThreadHandler) UpdateTags(c *gin.Context) {

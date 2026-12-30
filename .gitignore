@@ -19,3 +19,8 @@ backend/*.test
 # OS/editor files
 .DS_Store
 .vscode/
+
+# Downloaded X images
+x-images/
+/backend/assets/
+/assets/

@@ -361,7 +361,7 @@ function App() {
             );
           })}
         </main>
-        {openThread && <PostDialog thread={openThread} onClose={() => setOpenThread(null)} />}
+        {openThread && <PostDialog thread={openThread} apiURL={apiURL} onClose={() => setOpenThread(null)} />}
       </div>
     </div>
   );

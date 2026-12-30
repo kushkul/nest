@@ -387,6 +387,86 @@ body:has(.post-dialog[open]) {
   margin: 0;
 }
 
+.post-dialog-body p + p {
+  margin-top: 1em;
+}
+
+.post-photos,
+.post-attachments {
+  display: grid;
+  gap: 10px;
+}
+
+.post-photos:not(:first-child),
+.post-attachments:not(:first-child) {
+  margin-top: 16px;
+}
+
+.post-photo,
+.post-photo-error {
+  min-width: 0;
+  border-radius: 10px;
+  background: #f4f5f6;
+}
+
+.post-photo {
+  display: grid;
+  place-items: center;
+}
+
+.post-photo img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: inherit;
+}
+
+.post-photo-error {
+  padding: 12px;
+  color: #555b66;
+}
+
+@media (min-width: 520px) {
+  .post-photos[data-count="2"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .post-photos[data-count="3"] {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .post-photos:not([data-count="1"]) .post-photo img {
+    aspect-ratio: 1;
+    object-fit: contain;
+  }
+}
+
+.post-attachment {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid #e8e8e8;
+  border-radius: 10px;
+}
+
+.post-attachment blockquote {
+  margin: 0;
+}
+
+.post-attachment-link {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  overflow-wrap: anywhere;
+}
+
+.post-attachment-destination,
+.post-attachment-note {
+  color: #555b66;
+  font-size: 14px;
+}
+
 .thread-meta {
   display: flex;
   align-items: center;

@@ -28,7 +28,10 @@ const threadColumns = `
 	coalesce(author_name, ''), coalesce(author_handle, ''), canonical_url, platform, kind,
 	coalesce(title, ''), coalesce(content, ''), coalesce(summary, ''),
 	tags, true, status, coalesce(likes_count, 0), coalesce(comments_count, 0),
-	coalesce(views_count, 0), source_metadata->'public_metrics', published_at, saved_at, updated_at
+	coalesce(views_count, 0), source_metadata->'public_metrics', source_metadata->'attachments',
+	(SELECT jsonb_agg(jsonb_build_object('position', position, 'alt_text', alt_text) ORDER BY position)
+	  FROM public.item_images WHERE item_id = items.id),
+	published_at, saved_at, updated_at
 `
 
 func scanThread(row pgx.Row) (models.Thread, error) {
@@ -38,7 +41,7 @@ func scanThread(row pgx.Row) (models.Thread, error) {
 		&thread.URL, &thread.Platform, &thread.Kind, &thread.Title, &thread.Content, &thread.Summary,
 		&thread.Tags, &thread.Saved, &thread.Status,
 		&thread.LikesCount, &thread.CommentsCount, &thread.ViewsCount,
-		&thread.PublicMetrics, &thread.PublishedAt,
+		&thread.PublicMetrics, &thread.Attachments, &thread.Images, &thread.PublishedAt,
 		&thread.CreatedAt, &thread.UpdatedAt,
 	)
 	return thread, err
@@ -57,6 +60,7 @@ func SearchThreads(ctx context.Context, pool *pgxpool.Pool, query string) ([]mod
 		WHERE title ILIKE $1
 		   OR content ILIKE $1
 		   OR summary ILIKE $1
+		   OR (source_metadata->'attachments')::text ILIKE $1
 		   OR author_name ILIKE $1
 		   OR author_handle ILIKE $1
 		ORDER BY saved_at DESC, id DESC
@@ -97,15 +101,21 @@ func HasFetchedXPost(ctx context.Context, pool *pgxpool.Pool, id string) (bool, 
 	return saved, err
 }
 
-func CreateThread(ctx context.Context, pool *pgxpool.Pool, thread models.Thread) (models.Thread, error) {
-	row := pool.QueryRow(ctx, `
+func CreateThread(ctx context.Context, pool *pgxpool.Pool, thread models.Thread, photos []models.ImageFile) (models.Thread, error) {
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return models.Thread{}, err
+	}
+	defer tx.Rollback(ctx)
+
+	row := tx.QueryRow(ctx, `
 		INSERT INTO public.items (
 			platform, external_id, canonical_url, kind, author_name, author_handle,
 			title, content, summary, tags, status, likes_count, comments_count, views_count,
 			published_at, source_metadata
 		)
 		VALUES ('x', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
-		        jsonb_build_object('public_metrics', $15::jsonb))
+		        jsonb_build_object('public_metrics', $15::jsonb, 'attachments', $16::jsonb))
 		ON CONFLICT (platform, external_id) DO UPDATE SET
 			canonical_url = EXCLUDED.canonical_url,
 			author_name = EXCLUDED.author_name,
@@ -133,9 +143,64 @@ func CreateThread(ctx context.Context, pool *pgxpool.Pool, thread models.Thread)
 		thread.XID, thread.URL, thread.Kind, thread.AuthorName, thread.AuthorHandle,
 		thread.Title, thread.Content, thread.Summary, thread.Tags, thread.Status,
 		thread.LikesCount, thread.CommentsCount, thread.ViewsCount,
-		thread.PublishedAt, thread.PublicMetrics,
+		thread.PublishedAt, thread.PublicMetrics, thread.Attachments,
 	)
-	return scanThread(row)
+	created, err := scanThread(row)
+	if err != nil {
+		return models.Thread{}, err
+	}
+	for _, image := range photos {
+		_, err := tx.Exec(ctx, `
+			INSERT INTO public.item_images (item_id, position, media_key, alt_text, content_type, path)
+			VALUES ($1, $2, $3, $4, $5, $6)
+		`, created.ID, image.Position, image.MediaKey, image.AltText, image.ContentType, image.Path)
+		if err != nil {
+			return models.Thread{}, err
+		}
+		created.Images = append(created.Images, image.ThreadImage)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return models.Thread{}, err
+	}
+	return created, nil
+}
+
+func GetThreadImage(ctx context.Context, pool *pgxpool.Pool, id int64, position int) (models.ImageFile, error) {
+	var image models.ImageFile
+	err := pool.QueryRow(ctx, `
+		SELECT content_type, path FROM public.item_images WHERE item_id = $1 AND position = $2
+	`, id, position).Scan(&image.ContentType, &image.Path)
+	return image, err
+}
+
+func ThreadForLocalXImages(ctx context.Context, pool *pgxpool.Pool, postID string) (int64, error) {
+	var id int64
+	err := pool.QueryRow(ctx, `
+		SELECT id FROM public.items
+		WHERE platform = 'x' AND external_id = $1
+		  AND NOT EXISTS (SELECT 1 FROM public.item_images WHERE item_id = items.id)
+	`, postID).Scan(&id)
+	return id, err
+}
+
+func ImportLocalXImages(ctx context.Context, pool *pgxpool.Pool, id int64, images []models.ImageFile) error {
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+
+	for _, image := range images {
+		_, err := tx.Exec(ctx, `
+			INSERT INTO public.item_images (item_id, position, media_key, content_type, path)
+			VALUES ($1, $2, $3, $4, $5)
+			ON CONFLICT DO NOTHING
+		`, id, image.Position, image.MediaKey, image.ContentType, image.Path)
+		if err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
 }
 
 func ListTags(ctx context.Context, pool *pgxpool.Pool) ([]string, error) {

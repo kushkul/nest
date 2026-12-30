@@ -18,6 +18,9 @@ var addItemTags string
 //go:embed 0003_merge_item_categories_into_tags.sql
 var mergeItemCategoriesIntoTags string
 
+//go:embed 0004_create_item_images.sql
+var createItemImages string
+
 func Apply(ctx context.Context, pool *pgxpool.Pool) error {
 	tx, err := pool.Begin(ctx)
 	if err != nil {
@@ -60,6 +63,9 @@ func Apply(ctx context.Context, pool *pgxpool.Pool) error {
 
 	if _, err := tx.Exec(ctx, mergeItemCategoriesIntoTags); err != nil {
 		return fmt.Errorf("merge item categories into tags: %w", err)
+	}
+	if _, err := tx.Exec(ctx, createItemImages); err != nil {
+		return fmt.Errorf("create item images: %w", err)
 	}
 
 	return tx.Commit(ctx)
