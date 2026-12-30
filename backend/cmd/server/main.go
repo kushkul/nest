@@ -40,6 +40,11 @@ func main() {
 	if err := migrations.Apply(context.Background(), pool); err != nil {
 		log.Fatalf("failed to migrate database: %v", err)
 	}
+	imageDir := os.Getenv("NEST_ASSETS_DIR")
+	if imageDir == "" {
+		imageDir = "assets"
+	}
+	importLocalXImages(context.Background(), pool, imageDir)
 
 	router := gin.Default()
 	router.Use(cors.New(cors.Config{
@@ -52,7 +57,7 @@ func main() {
 
 	xClient := xapi.NewClient(os.Getenv("X_BEARER_TOKEN"), features.XFetchAuthorProfile)
 	summarizer, tagger := newInferenceServices(features)
-	threadHandler := handlers.NewThreadHandler(pool, xClient, summarizer, tagger)
+	threadHandler := handlers.NewThreadHandler(pool, xClient, summarizer, tagger, imageDir)
 
 	router.GET("/health", func(c *gin.Context) {
 		c.JSON(200, gin.H{"status": "ok"})
@@ -61,6 +66,7 @@ func main() {
 	router.GET("/api/threads", threadHandler.ListThreads)
 	router.GET("/api/features", threadHandler.ImportFeatures)
 	router.GET("/api/threads/search", threadHandler.SearchThreads)
+	router.GET("/api/threads/:id/images/:position", threadHandler.GetImage)
 	router.POST("/api/threads/fetch", threadHandler.FetchThread)
 	router.PUT("/api/threads/:id/tags", threadHandler.UpdateTags)
 

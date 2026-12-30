@@ -28,6 +28,7 @@ The PostgreSQL driver reads the exported `PG*` variables in [.env.example](.env.
 | `DATABASE_URL` | Unset | Optional PostgreSQL connection string. Its settings take precedence over the corresponding `PG*` variables. |
 | `PORT` | `8080` | HTTP listening port |
 | `X_BEARER_TOKEN` | Unset | App-only bearer token required to import public X posts |
+| `NEST_ASSETS_DIR` | `assets` | Local folder for imported photos, relative to the backend's working directory or an absolute path |
 | `OPENAI_API_KEY` | Unset | Optional first-choice provider for post titles and summaries. OpenAI API billing applies. |
 | `OPENAI_SUMMARY_MODEL` | `gpt-6-luna` | OpenAI model for post previews. Use a model that supports Structured Outputs on Chat Completions. |
 | `OPENROUTER_API_KEY` | Unset | Optional provider for post previews and auto-tagging using `openrouter/free` |
@@ -68,6 +69,7 @@ curl http://localhost:8080/health
 | `GET` | `/api/features` | Effective auto-tagging setting for the import form |
 | `GET` | `/api/threads` | List saved threads |
 | `GET` | `/api/threads/search?q=...` | Search saved threads |
+| `GET` | `/api/threads/:id/images/:position` | Get an imported photo |
 | `POST` | `/api/threads/fetch` | Fetch and save an X post |
 | `PUT` | `/api/threads/:id/tags` | Replace an item's tags |
 
@@ -80,6 +82,10 @@ Generate an app-only bearer token in the [X Developer Console](https://console.x
 New imports store a title and summary alongside the original text. When `external_post_summarization` is enabled, Nest tries configured providers in this order: OpenAI, OpenRouter, then Groq. To use OpenAI, set `OPENAI_API_KEY` in `backend/.env` and restart the backend. That key applies only to summarization. Nest uses `gpt-6-luna` with reasoning disabled for short previews. Set `OPENAI_SUMMARY_MODEL` in `backend/.env` to choose another supported model, which uses its own reasoning defaults. Each provider attempt has a five-second timeout. If a provider is unavailable, rate-limited, or returns an invalid preview, Nest tries the next provider. The import uses excerpts when external summarization is disabled or no configured provider succeeds. The prompt is in [internal/summary/prompt.go](internal/summary/prompt.go).
 
 By default, the card displays the handle from the pasted URL when available. Enabling author profile lookup fetches the author's display name and handle from X. X bills the profile as an additional user read. [X API pricing](https://docs.x.com/x-api/getting-started/pricing)
+
+New imports store quoted posts, external URLs, X Article links, and available video or broadcast details as attachments. The opened item displays those attachments below the post and its photos. Nest downloads up to three photos. For photo-only posts, X returns metadata for all attached photos through the post lookup. For mixed media, Nest looks up only the selected photos. X bills returned media metadata as media reads and expanded referenced posts as post reads. Links from the original response require no separate lookup. [X API pricing](https://docs.x.com/x-api/getting-started/pricing)
+
+Nest saves each photo under `assets/x/<post-id>/<media-key>.<ext>` by default, with a 10 MiB limit per photo. The `item_images` table stores the relative path, display order, alt text, and content type. Back up the assets folder alongside PostgreSQL. On startup, Nest can copy photos from the previous `x-images/<post-id>/<media-key>` folder for matching saved posts.
 
 Pasting the link for a post saved by the old placeholder importer replaces its placeholder text and metrics while preserving its tags and saved date.
 

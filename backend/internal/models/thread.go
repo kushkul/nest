@@ -13,6 +13,8 @@ type Thread struct {
 	Title         string           `json:"title"`
 	Content       string           `json:"content,omitempty"`
 	Summary       string           `json:"summary,omitempty"`
+	Attachments   []PostAttachment `json:"attachments,omitempty"`
+	Images        []ThreadImage    `json:"images,omitempty"`
 	Tags          []string         `json:"tags"`
 	Saved         bool             `json:"saved"`
 	Status        string           `json:"status"`
@@ -23,4 +25,27 @@ type Thread struct {
 	PublishedAt   *time.Time       `json:"published_at,omitempty"`
 	CreatedAt     time.Time        `json:"created_at"`
 	UpdatedAt     time.Time        `json:"updated_at"`
+}
+
+type PostAttachment struct {
+	Kind string `json:"kind"`
+	URL  string `json:"url,omitempty"`
+	Text string `json:"text,omitempty"`
+}
+
+type ThreadImage struct {
+	Position int    `json:"position"`
+	AltText  string `json:"alt_text,omitempty"`
+}
+
+type ImportedImage struct {
+	ImageFile
+	Data []byte
+}
+
+type ImageFile struct {
+	ThreadImage
+	MediaKey    string
+	ContentType string
+	Path        string
 }
