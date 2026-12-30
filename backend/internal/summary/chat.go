@@ -15,11 +15,12 @@ import (
 )
 
 const maxResponseBytes = 128 << 10
+const defaultOpenAIModel = "gpt-6-luna"
 
 var errCoolingDown = errors.New("provider is rate limited")
 var postTextEscaper = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
 
-// OpenRouter and Groq both accept this Chat Completions response format.
+// Each provider uses this Chat Completions response format for previews.
 const previewFormat = `{
   "type": "json_schema",
   "json_schema": {
@@ -35,12 +36,13 @@ const previewFormat = `{
 }`
 
 type ChatProvider struct {
-	name     string
-	endpoint string
-	model    string
-	key      string
-	client   *http.Client
-	routing  *providerRouting
+	name            string
+	endpoint        string
+	model           string
+	key             string
+	client          *http.Client
+	routing         *providerRouting
+	reasoningEffort string
 
 	mu      sync.Mutex
 	retryAt time.Time
@@ -61,6 +63,22 @@ type chatRequest struct {
 	ResponseFormat      json.RawMessage  `json:"response_format"`
 	MaxCompletionTokens int              `json:"max_completion_tokens"`
 	Routing             *providerRouting `json:"provider,omitempty"`
+	ReasoningEffort     string           `json:"reasoning_effort,omitempty"`
+}
+
+func NewOpenAI(key, model string) *ChatProvider {
+	model = strings.TrimSpace(model)
+	if model == "" {
+		model = defaultOpenAIModel
+	}
+	provider := &ChatProvider{
+		name: "OpenAI", endpoint: "https://api.openai.com/v1/chat/completions",
+		model: model, key: key, client: newHTTPClient(),
+	}
+	if model == defaultOpenAIModel {
+		provider.reasoningEffort = "none"
+	}
+	return provider
 }
 
 func NewOpenRouter(key string) *ChatProvider {
@@ -117,6 +135,7 @@ func (p *ChatProvider) Complete(ctx context.Context, prompt, input, format strin
 		ResponseFormat:      json.RawMessage(format),
 		MaxCompletionTokens: 1024,
 		Routing:             p.routing,
+		ReasoningEffort:     p.reasoningEffort,
 	})
 	if err != nil {
 		return "", fmt.Errorf("encode chat request: %w", err)
