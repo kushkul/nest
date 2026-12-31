@@ -33,24 +33,42 @@ func NewService(providers ...Provider) *Service {
 }
 
 func (s *Service) Summarize(ctx context.Context, post string) Preview {
-	if strings.TrimSpace(post) != "" {
-		for _, provider := range s.providers {
-			if ctx.Err() != nil {
-				break
-			}
-			preview, err := provider.Generate(ctx, post)
-			if err == nil {
-				if validField(preview.Title, maxTitleLength) && validField(preview.Summary, maxSummaryLength) {
-					return Preview{Title: strings.TrimSpace(preview.Title), Summary: strings.TrimSpace(preview.Summary)}
-				}
-				err = errors.New("invalid preview fields")
-			}
-			if ctx.Err() == nil && !errors.Is(err, errCoolingDown) {
-				slog.Warn("post summarization failed", "provider", provider.Name(), "error", err)
-			}
-		}
+	if preview, ok := s.providerPreview(ctx, post); ok {
+		return preview
 	}
 	return excerpt(post)
+}
+
+func (s *Service) SummarizeThread(ctx context.Context, posts []string) (Preview, bool) {
+	text := make([]string, 0, len(posts))
+	for _, post := range posts {
+		if trimmed := strings.TrimSpace(post); trimmed != "" {
+			text = append(text, trimmed)
+		}
+	}
+	return s.providerPreview(ctx, strings.Join(text, "\n---\n"))
+}
+
+func (s *Service) providerPreview(ctx context.Context, text string) (Preview, bool) {
+	if strings.TrimSpace(text) == "" {
+		return Preview{}, false
+	}
+	for _, provider := range s.providers {
+		if ctx.Err() != nil {
+			break
+		}
+		preview, err := provider.Generate(ctx, text)
+		if err == nil {
+			if validField(preview.Title, maxTitleLength) && validField(preview.Summary, maxSummaryLength) {
+				return Preview{Title: strings.TrimSpace(preview.Title), Summary: strings.TrimSpace(preview.Summary)}, true
+			}
+			err = errors.New("invalid preview fields")
+		}
+		if ctx.Err() == nil && !errors.Is(err, errCoolingDown) {
+			slog.Warn("post summarization failed", "provider", provider.Name(), "error", err)
+		}
+	}
+	return Preview{}, false
 }
 
 func validField(text string, limit int) bool {

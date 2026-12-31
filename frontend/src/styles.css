@@ -74,21 +74,38 @@ button {
 }
 
 .input-wrap {
+  display: flex;
+  align-items: center;
   flex: 1;
-}
-
-.input-wrap input {
-  width: 100%;
+  gap: 8px;
+  min-width: 0;
   height: 44px;
   border: 1px solid #dfe3e8;
   border-radius: 10px;
-  padding: 0 14px;
-  font-size: 15px;
-  outline: none;
+  padding-inline-end: 12px;
   background: white;
 }
 
+.input-wrap:focus-within {
+  border-color: #465774;
+}
+
+.input-wrap input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  border-radius: inherit;
+  padding-inline: 14px 0;
+  font-size: 15px;
+  outline: none;
+  background: transparent;
+}
+
 .primary-btn {
+  position: relative;
+  display: grid;
+  place-items: center;
   border: 1px solid #d6d8db;
   background: #f3f4f6;
   color: #191d20;
@@ -96,6 +113,66 @@ button {
   padding: 0 18px;
   height: 44px;
   font-weight: 600;
+}
+
+.primary-btn::after {
+  content: 'Fetch post';
+  visibility: hidden;
+  white-space: nowrap;
+}
+
+.primary-btn span {
+  position: absolute;
+}
+
+.fetch-thread-toggle {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #454b51;
+  font-size: 13px;
+}
+
+.fetch-thread-toggle:focus-visible {
+  outline: 2px solid #465774;
+  outline-offset: 3px;
+}
+
+.fetch-thread-toggle:disabled {
+  opacity: .6;
+}
+
+.fetch-thread-track {
+  position: relative;
+  width: 28px;
+  height: 16px;
+  border-radius: 999px;
+  background: #777e87;
+}
+
+.fetch-thread-track::before {
+  content: '';
+  position: absolute;
+  inset-block-start: 3px;
+  inset-inline-start: 3px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: white;
+}
+
+.fetch-thread-toggle[aria-checked='true'] .fetch-thread-track {
+  background: #344669;
+}
+
+.fetch-thread-toggle[aria-checked='true'] .fetch-thread-track::before {
+  inset-inline-start: 15px;
 }
 
 .tabs-row {
@@ -389,6 +466,34 @@ body:has(.post-dialog[open]) {
 
 .post-dialog-body p + p {
   margin-top: 1em;
+}
+
+.saved-thread-posts {
+  display: grid;
+  gap: 10px;
+  margin: 0 0 0 6px;
+  padding: 0 0 0 12px;
+  border-inline-start: 2px solid #dfe3e8;
+  list-style: none;
+}
+
+.saved-thread-posts li {
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+}
+
+.saved-thread-posts li[aria-current='true'] {
+  background: #f2f5fa;
+}
+
+.saved-thread-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-bottom: 5px;
+  color: #555b66;
+  font-size: 13px;
 }
 
 .post-photos,

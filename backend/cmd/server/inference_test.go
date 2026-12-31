@@ -16,7 +16,7 @@ type inferenceTransport func(*http.Request) (*http.Response, error)
 
 func (f inferenceTransport) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
 
-func TestOpenAISummarizationConfiguration(t *testing.T) {
+func TestSummarizationProviderConfiguration(t *testing.T) {
 	const post = "Cache invalidation\nMeasure hit rates before tuning eviction."
 	excerpt := summary.Preview{Title: "Cache invalidation", Summary: "Measure hit rates before tuning eviction."}
 	generated := summary.Preview{Title: "Measure cache hit rates first", Summary: "Track hits before tuning the eviction policy."}
@@ -26,6 +26,8 @@ func TestOpenAISummarizationConfiguration(t *testing.T) {
 		features      featureFlags
 		openAIStatus  int
 		openRouterKey string
+		routerStatus  int
+		groqStatus    int
 		openAIModel   string
 		wantModel     string
 		wantReasoning string
@@ -35,7 +37,7 @@ func TestOpenAISummarizationConfiguration(t *testing.T) {
 		{name: "external summarization disabled", wantPreview: excerpt},
 		{
 			name: "OpenAI defaults to Luna", features: featureFlags{ExternalPostSummarization: true},
-			openAIStatus: 200, openRouterKey: "router-key", wantModel: "gpt-6-luna", wantReasoning: "none",
+			openAIStatus: 200, wantModel: "gpt-6-luna", wantReasoning: "none",
 			wantPreview: generated, wantHosts: []string{"api.openai.com"},
 		},
 		{
@@ -44,9 +46,20 @@ func TestOpenAISummarizationConfiguration(t *testing.T) {
 			wantPreview: generated, wantHosts: []string{"api.openai.com"},
 		},
 		{
-			name: "OpenRouter fallback", features: featureFlags{ExternalPostSummarization: true},
-			openAIStatus: 503, openRouterKey: "router-key", wantModel: "gpt-6-luna", wantReasoning: "none",
-			wantPreview: generated, wantHosts: []string{"api.openai.com", "openrouter.ai"},
+			name: "OpenRouter succeeds before Groq and OpenAI", features: featureFlags{ExternalPostSummarization: true},
+			openRouterKey: "router-key", routerStatus: 200, groqStatus: 200,
+			wantPreview: generated, wantHosts: []string{"openrouter.ai"},
+		},
+		{
+			name: "Groq succeeds after OpenRouter fails", features: featureFlags{ExternalPostSummarization: true},
+			openRouterKey: "router-key", routerStatus: 429, groqStatus: 200,
+			wantPreview: generated, wantHosts: []string{"openrouter.ai", "api.groq.com"},
+		},
+		{
+			name: "OpenAI is the last fallback", features: featureFlags{ExternalPostSummarization: true},
+			openAIStatus: 200, openRouterKey: "router-key", routerStatus: 503, groqStatus: 503,
+			wantModel: "gpt-6-luna", wantReasoning: "none",
+			wantPreview: generated, wantHosts: []string{"openrouter.ai", "api.groq.com", "api.openai.com"},
 		},
 		{name: "OpenAI key does not enable tagging", features: featureFlags{ExternalPostTagging: true}, wantPreview: excerpt},
 	} {
@@ -54,7 +67,11 @@ func TestOpenAISummarizationConfiguration(t *testing.T) {
 			t.Setenv("OPENAI_API_KEY", " openai-fixture-key ")
 			t.Setenv("OPENAI_SUMMARY_MODEL", tt.openAIModel)
 			t.Setenv("OPENROUTER_API_KEY", tt.openRouterKey)
-			t.Setenv("GROQ_API_KEY", "")
+			groqKey := ""
+			if tt.groqStatus != 0 {
+				groqKey = "groq-fixture-key"
+			}
+			t.Setenv("GROQ_API_KEY", groqKey)
 			var hosts []string
 			originalTransport := http.DefaultTransport
 			t.Cleanup(func() { http.DefaultTransport = originalTransport })
@@ -62,8 +79,13 @@ func TestOpenAISummarizationConfiguration(t *testing.T) {
 				defer req.Body.Close()
 				host := req.URL.Hostname()
 				hosts = append(hosts, host)
-				status := http.StatusOK
-				if host == "api.openai.com" {
+				var status int
+				switch host {
+				case "openrouter.ai":
+					status = tt.routerStatus
+				case "api.groq.com":
+					status = tt.groqStatus
+				case "api.openai.com":
 					if req.Method != http.MethodPost || req.URL.String() != "https://api.openai.com/v1/chat/completions" || req.Header.Get("Authorization") != "Bearer openai-fixture-key" {
 						t.Fatal("unexpected OpenAI endpoint or authentication")
 					}
@@ -82,6 +104,9 @@ func TestOpenAISummarizationConfiguration(t *testing.T) {
 						t.Fatalf("unexpected OpenAI payload: %+v", payload)
 					}
 					status = tt.openAIStatus
+				}
+				if status == 0 {
+					t.Fatalf("unexpected request to %s", host)
 				}
 				const completion = `{"choices":[{"finish_reason":"stop","message":{"content":"{\"title\":\"Measure cache hit rates first\",\"summary\":\"Track hits before tuning the eviction policy.\"}"}}]}`
 				return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(completion))}, nil

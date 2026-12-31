@@ -206,3 +206,60 @@ func TestFetchPhotoOnlyPostUsesMediaExpansion(t *testing.T) {
 		t.Fatalf("expanded=%t photos=%d attachments=%+v", expanded, len(post.Photos), post.Attachments)
 	}
 }
+
+func TestFetchThreadFollowsAuthorReplyChainWithinBudget(t *testing.T) {
+	client := NewClient("fake-token", false)
+	var searches int
+	client.http.Transport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		var body string
+		switch req.URL.Path {
+		case "/2/tweets/200":
+			body = `{"data":{"id":"200","author_id":"1","conversation_id":"100","text":"Selected","referenced_tweets":[{"type":"replied_to","id":"100"}]}}`
+		case "/2/tweets/search/all":
+			searches++
+			query := req.URL.Query()
+			if query.Get("query") != "conversation_id:100 from:1" || query.Get("max_results") != "10" ||
+				query.Has("expansions") {
+				t.Fatalf("unexpected search parameters %v", query)
+			}
+			switch searches {
+			case 1:
+				if query.Has("next_token") {
+					t.Fatalf("unexpected initial cursor: %v", query)
+				}
+				body = `{"data":[
+					{"id":"400","author_id":"1","conversation_id":"100","text":"Off-topic author reply","referenced_tweets":[{"type":"replied_to","id":"350"}],"in_reply_to_user_id":"2"},
+					{"id":"350","author_id":"2","conversation_id":"100","text":"Different author","referenced_tweets":[{"type":"replied_to","id":"200"}]},
+					{"id":"300","author_id":"1","conversation_id":"100","text":"End","attachments":{"media_keys":["3_12"]},"referenced_tweets":[{"type":"replied_to","id":"200"},{"type":"quoted","id":"75"}]}
+				],"meta":{"next_token":"second"}}`
+			case 2:
+				if query.Get("next_token") != "second" {
+					t.Fatalf("second page missing its cursor: %v", query)
+				}
+				body = `{"data":[{"id":"100","author_id":"1","conversation_id":"100","text":"Root"}],"meta":{"next_token":"third"}}`
+			default:
+				t.Fatal("exceeded thread lookup budget")
+			}
+		default:
+			t.Fatalf("unexpected request: %s", req.URL)
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})
+
+	thread, err := client.FetchThread(context.Background(), "200")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, post := range thread.Posts {
+		ids = append(ids, post.ID)
+	}
+	if !slices.Equal(ids, []string{"100", "200", "300"}) || thread.Kind != "thread" ||
+		thread.XID != "100" || thread.SelectedPost != "200" || !thread.ThreadPartial || searches != 2 {
+		t.Fatalf("unexpected thread %+v with %d searches", thread, searches)
+	}
+	attachments := thread.Posts[2].Attachments
+	if len(attachments) != 2 || attachments[0].Kind != "quote" || attachments[0].Text != "" || attachments[1].Kind != "photo_link" {
+		t.Fatalf("unexpected local link attachments: %+v", attachments)
+	}
+}

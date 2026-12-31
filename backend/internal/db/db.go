@@ -29,6 +29,8 @@ const threadColumns = `
 	coalesce(title, ''), coalesce(content, ''), coalesce(summary, ''),
 	tags, true, status, coalesce(likes_count, 0), coalesce(comments_count, 0),
 	coalesce(views_count, 0), source_metadata->'public_metrics', source_metadata->'attachments',
+	source_metadata->'thread_posts', coalesce(source_metadata->>'selected_post', ''),
+	coalesce((source_metadata->>'thread_partial')::boolean, false),
 	(SELECT jsonb_agg(jsonb_build_object('position', position, 'alt_text', alt_text) ORDER BY position)
 	  FROM public.item_images WHERE item_id = items.id),
 	published_at, saved_at, updated_at
@@ -41,7 +43,8 @@ func scanThread(row pgx.Row) (models.Thread, error) {
 		&thread.URL, &thread.Platform, &thread.Kind, &thread.Title, &thread.Content, &thread.Summary,
 		&thread.Tags, &thread.Saved, &thread.Status,
 		&thread.LikesCount, &thread.CommentsCount, &thread.ViewsCount,
-		&thread.PublicMetrics, &thread.Attachments, &thread.Images, &thread.PublishedAt,
+		&thread.PublicMetrics, &thread.Attachments, &thread.Posts, &thread.SelectedPost, &thread.ThreadPartial,
+		&thread.Images, &thread.PublishedAt,
 		&thread.CreatedAt, &thread.UpdatedAt,
 	)
 	return thread, err
@@ -61,6 +64,7 @@ func SearchThreads(ctx context.Context, pool *pgxpool.Pool, query string) ([]mod
 		   OR content ILIKE $1
 		   OR summary ILIKE $1
 		   OR (source_metadata->'attachments')::text ILIKE $1
+		   OR (source_metadata->'thread_posts')::text ILIKE $1
 		   OR author_name ILIKE $1
 		   OR author_handle ILIKE $1
 		ORDER BY saved_at DESC, id DESC
@@ -101,6 +105,17 @@ func HasFetchedXPost(ctx context.Context, pool *pgxpool.Pool, id string) (bool, 
 	return saved, err
 }
 
+func HasSavedXThread(ctx context.Context, pool *pgxpool.Pool, id string) (bool, error) {
+	var saved bool
+	err := pool.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM public.items
+			WHERE platform = 'x' AND source_metadata->'thread_post_ids' ? $1
+		)
+	`, id).Scan(&saved)
+	return saved, err
+}
+
 func CreateThread(ctx context.Context, pool *pgxpool.Pool, thread models.Thread, photos []models.ImageFile) (models.Thread, error) {
 	tx, err := pool.Begin(ctx)
 	if err != nil {
@@ -108,6 +123,17 @@ func CreateThread(ctx context.Context, pool *pgxpool.Pool, thread models.Thread,
 	}
 	defer tx.Rollback(ctx)
 
+	metadata := map[string]any{"public_metrics": thread.PublicMetrics, "attachments": thread.Attachments}
+	if len(thread.Posts) > 0 {
+		ids := make([]string, 0, len(thread.Posts))
+		for _, member := range thread.Posts {
+			ids = append(ids, member.ID)
+		}
+		metadata["thread_posts"] = thread.Posts
+		metadata["thread_post_ids"] = ids
+		metadata["selected_post"] = thread.SelectedPost
+		metadata["thread_partial"] = thread.ThreadPartial
+	}
 	row := tx.QueryRow(ctx, `
 		INSERT INTO public.items (
 			platform, external_id, canonical_url, kind, author_name, author_handle,
@@ -115,11 +141,12 @@ func CreateThread(ctx context.Context, pool *pgxpool.Pool, thread models.Thread,
 			published_at, source_metadata
 		)
 		VALUES ('x', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
-		        jsonb_build_object('public_metrics', $15::jsonb, 'attachments', $16::jsonb))
+		        $15::jsonb)
 		ON CONFLICT (platform, external_id) DO UPDATE SET
 			canonical_url = EXCLUDED.canonical_url,
-			author_name = EXCLUDED.author_name,
-			author_handle = EXCLUDED.author_handle,
+			kind = EXCLUDED.kind,
+			author_name = coalesce(nullif(EXCLUDED.author_name, ''), items.author_name),
+			author_handle = coalesce(nullif(EXCLUDED.author_handle, ''), items.author_handle),
 			title = EXCLUDED.title,
 			content = EXCLUDED.content,
 			summary = EXCLUDED.summary,
@@ -136,14 +163,19 @@ func CreateThread(ctx context.Context, pool *pgxpool.Pool, thread models.Thread,
 			comments_count = EXCLUDED.comments_count,
 			views_count = EXCLUDED.views_count,
 			published_at = EXCLUDED.published_at,
-			source_metadata = items.source_metadata || EXCLUDED.source_metadata,
+			source_metadata = items.source_metadata || CASE
+				WHEN EXCLUDED.source_metadata ? 'thread_posts' AND items.source_metadata ? 'attachments'
+					THEN EXCLUDED.source_metadata - 'attachments'
+				ELSE EXCLUDED.source_metadata
+			END,
 			updated_at = now()
 		WHERE `+xFetchPlaceholder+`
+		   OR (EXCLUDED.source_metadata ? 'thread_posts' AND NOT (items.source_metadata ? 'thread_posts'))
 		RETURNING `+threadColumns,
 		thread.XID, thread.URL, thread.Kind, thread.AuthorName, thread.AuthorHandle,
 		thread.Title, thread.Content, thread.Summary, thread.Tags, thread.Status,
 		thread.LikesCount, thread.CommentsCount, thread.ViewsCount,
-		thread.PublishedAt, thread.PublicMetrics, thread.Attachments,
+		thread.PublishedAt, metadata,
 	)
 	created, err := scanThread(row)
 	if err != nil {
