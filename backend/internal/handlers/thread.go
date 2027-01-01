@@ -28,6 +28,7 @@ type ThreadHandler struct {
 
 type postSummarizer interface {
 	Summarize(context.Context, string) summary.Preview
+	SummarizeThread(context.Context, []string) (summary.Preview, bool)
 }
 
 type PostTagger interface {
@@ -72,8 +73,9 @@ var postURLPattern = regexp.MustCompile(`(?i)^https?://(?:www\.|mobile\.)?(?:x\.
 
 func (h *ThreadHandler) FetchThread(c *gin.Context) {
 	var req struct {
-		URL  string   `json:"url"`
-		Tags []string `json:"tags"`
+		URL           string   `json:"url"`
+		Tags          []string `json:"tags"`
+		IncludeThread bool     `json:"include_thread"`
 	}
 
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -97,14 +99,19 @@ func (h *ThreadHandler) FetchThread(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	if h.tagger != nil && len(tags) > 0 {
+	if !req.IncludeThread && h.tagger != nil && len(tags) > 0 {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Tags are assigned automatically during import"})
 		return
 	}
 
 	ctx := c.Request.Context()
 	handle, postID := match[1], match[2]
-	saved, err := db.HasFetchedXPost(ctx, h.Pool, postID)
+	var saved bool
+	if req.IncludeThread {
+		saved, err = db.HasSavedXThread(ctx, h.Pool, postID)
+	} else {
+		saved, err = db.HasFetchedXPost(ctx, h.Pool, postID)
+	}
 	if err != nil {
 		_ = c.Error(err)
 		c.JSON(500, gin.H{"error": "Could not check saved posts"})
@@ -115,7 +122,12 @@ func (h *ThreadHandler) FetchThread(c *gin.Context) {
 		return
 	}
 
-	fetched, err := h.x.FetchPost(ctx, postID)
+	var fetched xapi.FetchedPost
+	if req.IncludeThread {
+		fetched.Thread, err = h.x.FetchThread(ctx, postID)
+	} else {
+		fetched, err = h.x.FetchPost(ctx, postID)
+	}
 	if err != nil {
 		switch {
 		case errors.Is(err, xapi.ErrUnavailable):
@@ -135,11 +147,24 @@ func (h *ThreadHandler) FetchThread(c *gin.Context) {
 		thread.AuthorHandle = "@" + handle
 	}
 
-	preview := h.summarizer.Summarize(ctx, thread.Content)
+	var preview summary.Preview
+	summarized := true
+	if req.IncludeThread {
+		posts := make([]string, 0, len(thread.Posts))
+		for _, member := range thread.Posts {
+			posts = append(posts, member.Content)
+		}
+		preview, summarized = h.summarizer.SummarizeThread(ctx, posts)
+		if !summarized {
+			preview.Title = "X thread"
+		}
+	} else {
+		preview = h.summarizer.Summarize(ctx, thread.Content)
+	}
 	thread.Title = preview.Title
 	thread.Summary = preview.Summary
 	thread.Tags = tags
-	if h.tagger != nil {
+	if !req.IncludeThread && h.tagger != nil {
 		existingTags, err := db.ListTags(ctx, h.Pool)
 		if err != nil {
 			_ = c.Error(err)
@@ -165,8 +190,18 @@ func (h *ThreadHandler) FetchThread(c *gin.Context) {
 		return
 	}
 
+	message := "Post saved"
+	switch {
+	case created.ThreadPartial:
+		message = "Partial thread saved"
+	case len(created.Posts) > 1:
+		message = "Thread saved"
+	}
+	if !summarized {
+		message += ". AI summary unavailable."
+	}
 	c.JSON(201, gin.H{
-		"message": "Post saved",
+		"message": message,
 		"thread":  created,
 	})
 }

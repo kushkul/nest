@@ -79,7 +79,7 @@ Send `{"tags":["Go","Developer tools"]}` to replace the tags. Send `{"tags":[]}`
 
 Generate an app-only bearer token in the [X Developer Console](https://console.x.com/), ensure the app has API read access and credits, and set `X_BEARER_TOKEN` in `backend/.env`. Restart the backend after updating the file. Imports use [X Post Lookup](https://docs.x.com/x-api/posts/get-post-by-id) and store the post text, publication time, and public metrics as of the import.
 
-New imports store a title and summary alongside the original text. When `external_post_summarization` is enabled, Nest tries configured providers in this order: OpenAI, OpenRouter, then Groq. To use OpenAI, set `OPENAI_API_KEY` in `backend/.env` and restart the backend. That key applies only to summarization. Nest uses `gpt-6-luna` with reasoning disabled for short previews. Set `OPENAI_SUMMARY_MODEL` in `backend/.env` to choose another supported model, which uses its own reasoning defaults. Each provider attempt has a five-second timeout. If a provider is unavailable, rate-limited, or returns an invalid preview, Nest tries the next provider. The import uses excerpts when external summarization is disabled or no configured provider succeeds. The prompt is in [internal/summary/prompt.go](internal/summary/prompt.go).
+New imports store a title and summary alongside the original text. When `external_post_summarization` is enabled, Nest tries OpenRouter’s free router, then Groq, then OpenAI. Groq usage depends on the plan attached to its API key. To use OpenAI, set `OPENAI_API_KEY` in `backend/.env` and restart the backend. That key applies only to summarization. Nest uses `gpt-6-luna` with reasoning disabled for short previews. Set `OPENAI_SUMMARY_MODEL` in `backend/.env` to choose another supported model, which uses its own reasoning defaults. Each provider attempt has a five-second timeout. If a provider is unavailable, rate-limited, or returns an invalid preview, Nest tries the next provider. Single-post imports fall back to excerpts. Thread imports send all imported posts to the summarizer in reply order and save with the title “X thread” if an AI summary is unavailable. The prompt is in [internal/summary/prompt.go](internal/summary/prompt.go).
 
 By default, the card displays the handle from the pasted URL when available. Enabling author profile lookup fetches the author's display name and handle from X. X bills the profile as an additional user read. [X API pricing](https://docs.x.com/x-api/getting-started/pricing)
 
@@ -123,3 +123,12 @@ go test ./...             # Run Go tests
 go build ./cmd/server     # Build the server binary
 go mod tidy               # Synchronize Go dependencies
 ```
+
+### Test suites
+
+- `cmd/server/inference_test.go` checks summarizer configuration and provider order.
+- `internal/summary/summary_test.go` checks prompts, provider fallback, and one-request thread summaries.
+- `internal/tagging/service_test.go` checks tag assignment and validation.
+- `internal/xapi/client_test.go` checks X lookups, attachments, and thread ordering and fetch limits.
+
+Keep one-off live probes, benchmarks, and database repair scripts in a temporary directory. Use `go test -overlay` when a probe needs access to a package's private helpers.

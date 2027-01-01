@@ -12,23 +12,29 @@ import (
 )
 
 type post struct {
-	ID                 string           `json:"id"`
-	Text               string           `json:"text"`
-	AuthorID           string           `json:"author_id"`
-	CreatedAt          *time.Time       `json:"created_at"`
-	PublicMetrics      map[string]int64 `json:"public_metrics"`
-	EditHistoryPostIDs []string         `json:"edit_history_post_ids"`
-	NotePost           struct {
-		Text     string       `json:"text"`
-		Entities postEntities `json:"entities"`
-	} `json:"note_post"`
-	Entities         postEntities    `json:"entities"`
-	ReferencedPosts  []postReference `json:"referenced_posts"`
-	ReferencedTweets []postReference `json:"referenced_tweets"`
-	ArticleTitle     json.RawMessage `json:"article_title"`
-	Attachments      struct {
+	ID                  string           `json:"id"`
+	Text                string           `json:"text"`
+	AuthorID            string           `json:"author_id"`
+	CreatedAt           *time.Time       `json:"created_at"`
+	PublicMetrics       map[string]int64 `json:"public_metrics"`
+	EditHistoryPostIDs  []string         `json:"edit_history_post_ids"`
+	ConversationID      string           `json:"conversation_id"`
+	InReplyToUserID     string           `json:"in_reply_to_user_id"`
+	EditHistoryTweetIDs []string         `json:"edit_history_tweet_ids"`
+	NotePost            postNote         `json:"note_post"`
+	NoteTweet           postNote         `json:"note_tweet"`
+	Entities            postEntities     `json:"entities"`
+	ReferencedPosts     []postReference  `json:"referenced_posts"`
+	ReferencedTweets    []postReference  `json:"referenced_tweets"`
+	ArticleTitle        json.RawMessage  `json:"article_title"`
+	Attachments         struct {
 		MediaKeys []string `json:"media_keys"`
 	} `json:"attachments"`
+}
+
+type postNote struct {
+	Text     string       `json:"text"`
+	Entities postEntities `json:"entities"`
 }
 
 type postEntities struct {
@@ -56,10 +62,13 @@ func (p post) content() string {
 	if p.NotePost.Text != "" {
 		return p.NotePost.Text
 	}
+	if p.NoteTweet.Text != "" {
+		return p.NoteTweet.Text
+	}
 	return p.Text
 }
 
-func (c *Client) fetchAttachments(ctx context.Context, id string, response postResponse) ([]models.PostAttachment, []models.ImportedImage) {
+func (c *Client) fetchAttachments(ctx context.Context, id string, response postResponse, downloadPhotos bool) ([]models.PostAttachment, []models.ImportedImage) {
 	p := response.Data
 	var attachments []models.PostAttachment
 	quotedIDs := make(map[string]bool)
@@ -94,19 +103,28 @@ func (c *Client) fetchAttachments(ctx context.Context, id string, response postR
 		}
 	}
 	photoOnly := len(seenKeys) == len(imageKeys)
-	if len(imageKeys) > maxImagesPerPost {
-		attachments = append(attachments, models.PostAttachment{Kind: "more_photos", URL: postURL(id)})
-		imageKeys = imageKeys[:maxImagesPerPost]
-	}
-	photos := c.downloadImages(ctx, id, imageKeys, photoOnly)
-	if len(photos) < len(imageKeys) {
-		attachments = append(attachments, models.PostAttachment{Kind: "photos_unavailable"})
+	var photos []models.ImportedImage
+	if downloadPhotos {
+		if len(imageKeys) > maxImagesPerPost {
+			attachments = append(attachments, models.PostAttachment{Kind: "more_photos", URL: postURL(id)})
+			imageKeys = imageKeys[:maxImagesPerPost]
+		}
+		photos = c.downloadImages(ctx, id, imageKeys, photoOnly)
+		if len(photos) < len(imageKeys) {
+			attachments = append(attachments, models.PostAttachment{Kind: "photos_unavailable"})
+		}
+	} else if len(imageKeys) > 0 {
+		attachments = append(attachments, models.PostAttachment{Kind: "photo_link", URL: postURL(id)})
 	}
 
 	seenURLs := make(map[string]bool)
 	linkedVideos := 0
 	linkedArticle := false
-	for _, entity := range append(p.Entities.URLs, p.NotePost.Entities.URLs...) {
+	noteEntities := p.NotePost.Entities
+	if p.NotePost.Text == "" {
+		noteEntities = p.NoteTweet.Entities
+	}
+	for _, entity := range append(p.Entities.URLs, noteEntities.URLs...) {
 		link := firstWebURL(entity.UnwoundURL, entity.ExpandedURL, entity.URL)
 		if link == nil || seenURLs[link.String()] {
 			continue

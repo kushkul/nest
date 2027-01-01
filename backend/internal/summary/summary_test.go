@@ -99,3 +99,30 @@ func TestExcerptBoundsUnicodeText(t *testing.T) {
 		t.Fatalf("unexpected preview lengths for Unicode input: %+v", got)
 	}
 }
+
+func TestSummarizeThreadSendsAllPostsInOrder(t *testing.T) {
+	provider := NewGroq("test-key")
+	calls := 0
+	provider.client.Transport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		defer req.Body.Close()
+		calls++
+		var payload chatRequest
+		if err := json.NewDecoder(req.Body).Decode(&payload); err != nil {
+			t.Fatal(err)
+		}
+		const expected = "<post>\nStart with a hypothesis.\n---\nMeasure &amp; compare.\n---\nThe final option won.\n</post>"
+		if len(payload.Messages) != 2 || payload.Messages[1].Content != expected {
+			t.Fatalf("unexpected request messages: %+v", payload.Messages)
+		}
+		body := `{"choices":[{"finish_reason":"stop","message":{"content":"{\"title\":\"The final option won the comparison\",\"summary\":\"The thread explains how the options were measured.\"}"}}]}`
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})
+	posts := []string{"Start with a hypothesis.", " ", "Measure & compare.", "The final option won."}
+	preview, ok := NewService(provider).SummarizeThread(context.Background(), posts)
+	if !ok || preview.Title != "The final option won the comparison" || preview.Summary == "" || calls != 1 {
+		t.Fatalf("preview=%+v success=%t calls=%d", preview, ok, calls)
+	}
+	if preview, ok := NewService().SummarizeThread(context.Background(), posts); ok || preview != (Preview{}) {
+		t.Fatalf("thread unexpectedly used a local preview: %+v", preview)
+	}
+}

@@ -15,6 +15,9 @@ type Thread struct {
 	Summary       string           `json:"summary,omitempty"`
 	Attachments   []PostAttachment `json:"attachments,omitempty"`
 	Images        []ThreadImage    `json:"images,omitempty"`
+	Posts         []ThreadPost     `json:"posts,omitempty"`
+	SelectedPost  string           `json:"selected_post,omitempty"`
+	ThreadPartial bool             `json:"thread_partial,omitempty"`
 	Tags          []string         `json:"tags"`
 	Saved         bool             `json:"saved"`
 	Status        string           `json:"status"`
@@ -25,6 +28,14 @@ type Thread struct {
 	PublishedAt   *time.Time       `json:"published_at,omitempty"`
 	CreatedAt     time.Time        `json:"created_at"`
 	UpdatedAt     time.Time        `json:"updated_at"`
+}
+
+type ThreadPost struct {
+	ID          string           `json:"id"`
+	URL         string           `json:"url"`
+	Content     string           `json:"content"`
+	PublishedAt *time.Time       `json:"published_at,omitempty"`
+	Attachments []PostAttachment `json:"attachments,omitempty"`
 }
 
 type PostAttachment struct {

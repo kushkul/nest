@@ -146,6 +146,7 @@ function App() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [url, setURL] = useState('');
+  const [includeThread, setIncludeThread] = useState(false);
   const [importTags, setImportTags] = useState('');
   const [autoTagging, setAutoTagging] = useState(null);
   const [fetching, setFetching] = useState(false);
@@ -179,14 +180,14 @@ function App() {
 
   async function fetchThread(event) {
     event.preventDefault();
-    if (loading || autoTagging === null || fetching || !url.trim()) return;
+    if (loading || (!includeThread && autoTagging === null) || fetching || !url.trim()) return;
 
     setFetching(true);
     setFetchError('');
     setFetchMessage('');
     try {
-      const body = { url };
-      if (!autoTagging && importTags.trim()) body.tags = importTags.split(/\r?\n/);
+      const body = includeThread ? { url, include_thread: true } : { url };
+      if ((includeThread || !autoTagging) && importTags.trim()) body.tags = importTags.split(/\r?\n/);
       const { thread, message } = await threadRequest('/fetch', { method: 'POST', body });
       setThreads((current) => {
         if (current.some((item) => item.id === thread.id)) {
@@ -224,12 +225,23 @@ function App() {
                   disabled={fetching}
                   required
                 />
+                <button
+                  className="fetch-thread-toggle"
+                  type="button"
+                  role="switch"
+                  aria-checked={includeThread}
+                  onClick={() => setIncludeThread(!includeThread)}
+                  disabled={fetching}
+                >
+                  <span className="fetch-thread-track" aria-hidden="true" />
+                  Thread
+                </button>
               </div>
-              <button className="primary-btn" disabled={loading || autoTagging === null || fetching}>
-                {fetching ? 'Fetching…' : 'Fetch post'}
+              <button className="primary-btn" disabled={loading || (!includeThread && autoTagging === null) || fetching}>
+                <span>{fetching ? 'Fetching…' : 'Fetch'}</span>
               </button>
             </div>
-            {autoTagging === false && (
+            {(includeThread || autoTagging === false) && (
               <details className="import-tags">
                 <summary>Tags (optional)</summary>
                 <div className="tag-editor">

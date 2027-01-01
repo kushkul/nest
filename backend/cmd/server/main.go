@@ -77,12 +77,6 @@ func main() {
 
 func newInferenceServices(features featureFlags) (*summary.Service, handlers.PostTagger) {
 	var summaryProviders []summary.Provider
-	if features.ExternalPostSummarization {
-		if key := strings.TrimSpace(os.Getenv("OPENAI_API_KEY")); key != "" {
-			summaryProviders = append(summaryProviders, summary.NewOpenAI(key, os.Getenv("OPENAI_SUMMARY_MODEL")))
-		}
-	}
-
 	var providers []*summary.ChatProvider
 	if features.ExternalPostSummarization || features.ExternalPostTagging {
 		if key := strings.TrimSpace(os.Getenv("OPENROUTER_API_KEY")); key != "" {
@@ -99,6 +93,11 @@ func newInferenceServices(features featureFlags) (*summary.Service, handlers.Pos
 		}
 		if features.ExternalPostTagging {
 			tagProviders = append(tagProviders, provider)
+		}
+	}
+	if features.ExternalPostSummarization {
+		if key := strings.TrimSpace(os.Getenv("OPENAI_API_KEY")); key != "" {
+			summaryProviders = append(summaryProviders, summary.NewOpenAI(key, os.Getenv("OPENAI_SUMMARY_MODEL")))
 		}
 	}
 	var tagger handlers.PostTagger

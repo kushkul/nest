@@ -6,6 +6,7 @@ const attachmentLabels = {
   video: 'Open video',
   broadcast: 'Open broadcast or replay',
   article: 'Read X Article',
+  photo_link: 'View attached photos on X',
 };
 
 function isBackdropEvent(event) {
@@ -87,11 +88,66 @@ function LegacyAttachments({ thread }) {
   );
 }
 
+function PostBody({ thread, apiURL }) {
+  const photos = thread.images || [];
+  const attachments = thread.attachments || [];
+  return (
+    <>
+      {thread.content?.trim() && <p className="post-text">{thread.content}</p>}
+      {photos.length > 0 && (
+        <section className="post-photos" data-count={photos.length} aria-label="Post photos">
+          {photos.map((photo) => (
+            <PostPhoto
+              key={photo.position}
+              photo={photo}
+              url={`${apiURL}/api/threads/${thread.id}/images/${photo.position}`}
+            />
+          ))}
+        </section>
+      )}
+      {attachments.length > 0 ? (
+        <section className="post-attachments" aria-label="Post attachments">
+          {attachments.map((attachment) => (
+            <PostAttachment key={`${attachment.kind}:${attachment.url || ''}:${attachment.text || ''}`} attachment={attachment} />
+          ))}
+        </section>
+      ) : <LegacyAttachments thread={thread} />}
+      {!thread.content?.trim() && !photos.length && !attachments.length && !thread.summary?.includes('\n\n') && (
+        <p className="post-text">Original post text is unavailable.</p>
+      )}
+    </>
+  );
+}
+
+const threadDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+
+function SavedThread({ thread, apiURL }) {
+  return (
+    <>
+      {thread.thread_partial && <p className="post-attachment-note">Partial thread. Some posts may be missing.</p>}
+      <ol className="saved-thread-posts" aria-label="Thread posts" role="list">
+        {thread.posts.map((post, index) => {
+          const root = index === 0;
+          const attachments = root && thread.attachments?.length ? thread.attachments : post.attachments;
+          const item = { id: thread.id, content: post.content, attachments, images: root ? thread.images : [] };
+          return (
+            <li key={post.id} aria-current={thread.posts.length > 1 && post.id === thread.selected_post ? 'true' : undefined}>
+              <div className="saved-thread-meta">
+                {post.published_at && <time dateTime={post.published_at}>{threadDate.format(new Date(post.published_at))}</time>}
+                <a href={post.url} target="_blank" rel="noreferrer">Open on X</a>
+              </div>
+              <PostBody thread={item} apiURL={apiURL} />
+            </li>
+          );
+        })}
+      </ol>
+    </>
+  );
+}
+
 export default function PostDialog({ thread, apiURL, onClose }) {
   const dialogRef = useRef(null);
   const pointerStartedOutside = useRef(false);
-  const photos = thread.images || [];
-  const attachments = thread.attachments || [];
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -119,28 +175,9 @@ export default function PostDialog({ thread, apiURL, onClose }) {
         </button>
       </div>
       <div className="post-dialog-body">
-        {thread.content?.trim() && <p className="post-text">{thread.content}</p>}
-        {photos.length > 0 && (
-          <section className="post-photos" data-count={photos.length} aria-label="Post photos">
-            {photos.map((photo) => (
-              <PostPhoto
-                key={photo.position}
-                photo={photo}
-                url={`${apiURL}/api/threads/${thread.id}/images/${photo.position}`}
-              />
-            ))}
-          </section>
-        )}
-        {attachments.length > 0 ? (
-          <section className="post-attachments" aria-label="Post attachments">
-            {attachments.map((attachment) => (
-              <PostAttachment key={`${attachment.kind}:${attachment.url || ''}:${attachment.text || ''}`} attachment={attachment} />
-            ))}
-          </section>
-        ) : <LegacyAttachments thread={thread} />}
-        {!thread.content?.trim() && !photos.length && !attachments.length && !thread.summary?.includes('\n\n') && (
-          <p className="post-text">Original post text is unavailable.</p>
-        )}
+        {thread.posts?.length
+          ? <SavedThread thread={thread} apiURL={apiURL} />
+          : <PostBody thread={thread} apiURL={apiURL} />}
       </div>
     </dialog>
   );

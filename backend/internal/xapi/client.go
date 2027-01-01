@@ -136,7 +136,7 @@ func (c *Client) FetchPost(ctx context.Context, id string) (FetchedPost, error) 
 			}
 		}
 	}
-	attachments, photos := c.fetchAttachments(ctx, id, result)
+	attachments, photos := c.fetchAttachments(ctx, id, result, true)
 	thread.Attachments = attachments
 	return FetchedPost{Thread: thread, Photos: photos}, nil
 }
