@@ -320,13 +320,67 @@ button {
   flex: none;
 }
 
+.thread-actions {
+  position: relative;
+}
+
 .more-btn {
   background: transparent;
   border: none;
+  border-radius: 6px;
   color: #666;
   font-size: 24px;
   line-height: 1;
-  padding: 0;
+  padding: 3px 7px;
+}
+
+.more-btn:hover,
+.more-btn[aria-expanded='true'] {
+  background: #f1f2f4;
+}
+
+.thread-actions-panel {
+  position: absolute;
+  inset-inline-end: 0;
+  inset-block-start: calc(100% + 4px);
+  z-index: 1;
+  padding: 4px;
+  background: #fff;
+  border: 1px solid #dfe3e8;
+  border-radius: 9px;
+  box-shadow: 0 5px 16px #1d202420;
+}
+
+.thread-delete-btn {
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #a52122;
+  white-space: nowrap;
+}
+
+.thread-delete-btn:hover {
+  background: #fff0ef;
+}
+
+.delete-notification {
+  position: fixed;
+  inset-inline-end: 16px;
+  inset-block-end: max(16px, env(safe-area-inset-bottom));
+  z-index: 2;
+  max-inline-size: calc(100% - 32px);
+  pointer-events: none;
+}
+
+.delete-notification p {
+  margin: 0;
+  padding: 11px 14px;
+  border-radius: 8px;
+  background: #842323;
+  color: #fff;
+  font-size: 14px;
+  box-shadow: 0 4px 16px #1d202425;
 }
 
 .thread-content h3 {

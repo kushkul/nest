@@ -21,6 +21,9 @@ var mergeItemCategoriesIntoTags string
 //go:embed 0004_create_item_images.sql
 var createItemImages string
 
+//go:embed 0005_add_item_deleted_at.sql
+var addItemDeletedAt string
+
 func Apply(ctx context.Context, pool *pgxpool.Pool) error {
 	tx, err := pool.Begin(ctx)
 	if err != nil {
@@ -66,6 +69,9 @@ func Apply(ctx context.Context, pool *pgxpool.Pool) error {
 	}
 	if _, err := tx.Exec(ctx, createItemImages); err != nil {
 		return fmt.Errorf("create item images: %w", err)
+	}
+	if _, err := tx.Exec(ctx, addItemDeletedAt); err != nil {
+		return fmt.Errorf("add item deleted timestamp: %w", err)
 	}
 
 	return tx.Commit(ctx)

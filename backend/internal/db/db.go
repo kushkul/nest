@@ -53,6 +53,7 @@ func scanThread(row pgx.Row) (models.Thread, error) {
 func ListThreads(ctx context.Context, pool *pgxpool.Pool) ([]models.Thread, error) {
 	return queryThreads(ctx, pool, `
 		SELECT `+threadColumns+` FROM public.items
+		WHERE deleted_at IS NULL
 		ORDER BY saved_at DESC, id DESC
 	`)
 }
@@ -60,13 +61,15 @@ func ListThreads(ctx context.Context, pool *pgxpool.Pool) ([]models.Thread, erro
 func SearchThreads(ctx context.Context, pool *pgxpool.Pool, query string) ([]models.Thread, error) {
 	return queryThreads(ctx, pool, `
 		SELECT `+threadColumns+` FROM public.items
-		WHERE title ILIKE $1
+		WHERE deleted_at IS NULL AND (
+		       title ILIKE $1
 		   OR content ILIKE $1
 		   OR summary ILIKE $1
 		   OR (source_metadata->'attachments')::text ILIKE $1
 		   OR (source_metadata->'thread_posts')::text ILIKE $1
 		   OR author_name ILIKE $1
 		   OR author_handle ILIKE $1
+		)
 		ORDER BY saved_at DESC, id DESC
 	`, "%"+query+"%")
 }
@@ -94,12 +97,47 @@ const xFetchPlaceholder = `(
 	AND items.content IS NOT DISTINCT FROM 'Placeholder content pending real X API integration.'
 )`
 
+func DeleteThread(ctx context.Context, pool *pgxpool.Pool, id int64) (bool, error) {
+	var exists bool
+	err := pool.QueryRow(ctx, `
+		WITH deleted AS (
+			UPDATE public.items
+			SET deleted_at = now(), updated_at = now()
+			WHERE id = $1 AND deleted_at IS NULL
+			RETURNING id
+		)
+		SELECT EXISTS (SELECT 1 FROM deleted)
+		    OR EXISTS (SELECT 1 FROM public.items WHERE id = $1)
+	`, id).Scan(&exists)
+	return exists, err
+}
+
+func RestoreThread(ctx context.Context, pool *pgxpool.Pool, postID string, includeThread bool) (models.Thread, error) {
+	// An active match takes priority over a deleted match for the same URL.
+	row := pool.QueryRow(ctx, `
+		WITH candidate AS (
+			SELECT id FROM public.items
+			WHERE platform = 'x' AND (
+				(external_id = $1 AND deleted_at IS NOT NULL)
+				OR (NOT $2 AND external_id = $1 AND NOT `+xFetchPlaceholder+`)
+				OR ($2 AND source_metadata->'thread_post_ids' ? $1)
+			)
+			ORDER BY (deleted_at IS NULL) DESC, (external_id = $1) DESC, deleted_at DESC, id DESC
+			LIMIT 1
+		)
+		UPDATE public.items
+		SET deleted_at = NULL, saved_at = now(), updated_at = now()
+		WHERE id = (SELECT id FROM candidate) AND deleted_at IS NOT NULL
+		RETURNING `+threadColumns, postID, includeThread)
+	return scanThread(row)
+}
+
 func HasFetchedXPost(ctx context.Context, pool *pgxpool.Pool, id string) (bool, error) {
 	var saved bool
 	err := pool.QueryRow(ctx, `
 		SELECT EXISTS (
 			SELECT 1 FROM public.items
-			WHERE platform = 'x' AND external_id = $1 AND NOT `+xFetchPlaceholder+`
+			WHERE deleted_at IS NULL AND platform = 'x' AND external_id = $1 AND NOT `+xFetchPlaceholder+`
 		)
 	`, id).Scan(&saved)
 	return saved, err
@@ -110,7 +148,7 @@ func HasSavedXThread(ctx context.Context, pool *pgxpool.Pool, id string) (bool, 
 	err := pool.QueryRow(ctx, `
 		SELECT EXISTS (
 			SELECT 1 FROM public.items
-			WHERE platform = 'x' AND source_metadata->'thread_post_ids' ? $1
+			WHERE deleted_at IS NULL AND platform = 'x' AND source_metadata->'thread_post_ids' ? $1
 		)
 	`, id).Scan(&saved)
 	return saved, err
@@ -169,8 +207,10 @@ func CreateThread(ctx context.Context, pool *pgxpool.Pool, thread models.Thread,
 				ELSE EXCLUDED.source_metadata
 			END,
 			updated_at = now()
-		WHERE `+xFetchPlaceholder+`
+		WHERE items.deleted_at IS NULL AND (
+		       `+xFetchPlaceholder+`
 		   OR (EXCLUDED.source_metadata ? 'thread_posts' AND NOT (items.source_metadata ? 'thread_posts'))
+		)
 		RETURNING `+threadColumns,
 		thread.XID, thread.URL, thread.Kind, thread.AuthorName, thread.AuthorHandle,
 		thread.Title, thread.Content, thread.Summary, thread.Tags, thread.Status,
@@ -200,7 +240,10 @@ func CreateThread(ctx context.Context, pool *pgxpool.Pool, thread models.Thread,
 func GetThreadImage(ctx context.Context, pool *pgxpool.Pool, id int64, position int) (models.ImageFile, error) {
 	var image models.ImageFile
 	err := pool.QueryRow(ctx, `
-		SELECT content_type, path FROM public.item_images WHERE item_id = $1 AND position = $2
+		SELECT image.content_type, image.path
+		FROM public.item_images AS image
+		JOIN public.items AS item ON item.id = image.item_id
+		WHERE image.item_id = $1 AND image.position = $2 AND item.deleted_at IS NULL
 	`, id, position).Scan(&image.ContentType, &image.Path)
 	return image, err
 }
@@ -210,6 +253,7 @@ func ThreadForLocalXImages(ctx context.Context, pool *pgxpool.Pool, postID strin
 	err := pool.QueryRow(ctx, `
 		SELECT id FROM public.items
 		WHERE platform = 'x' AND external_id = $1
+		  AND deleted_at IS NULL
 		  AND NOT EXISTS (SELECT 1 FROM public.item_images WHERE item_id = items.id)
 	`, postID).Scan(&id)
 	return id, err
@@ -239,6 +283,7 @@ func ListTags(ctx context.Context, pool *pgxpool.Pool) ([]string, error) {
 	rows, err := pool.Query(ctx, `
 		SELECT DISTINCT tag FROM public.items
 		CROSS JOIN LATERAL unnest(tags) AS item_tag(tag)
+		WHERE deleted_at IS NULL
 		ORDER BY tag
 	`)
 	if err != nil {
@@ -252,7 +297,7 @@ func UpdateThreadTags(ctx context.Context, pool *pgxpool.Pool, id int64, tags []
 		UPDATE public.items
 		SET tags = $2,
 		    updated_at = CASE WHEN tags IS DISTINCT FROM $2 THEN now() ELSE updated_at END
-		WHERE id = $1
+		WHERE id = $1 AND deleted_at IS NULL
 		RETURNING `+threadColumns, id, tags)
 	return scanThread(row)
 }
