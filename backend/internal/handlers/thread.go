@@ -106,6 +106,17 @@ func (h *ThreadHandler) FetchThread(c *gin.Context) {
 
 	ctx := c.Request.Context()
 	handle, postID := match[1], match[2]
+	restored, err := db.RestoreThread(ctx, h.Pool, postID, req.IncludeThread)
+	if err == nil {
+		c.JSON(http.StatusOK, gin.H{"message": "Saved item restored", "thread": restored})
+		return
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		_ = c.Error(err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Could not check saved posts"})
+		return
+	}
+
 	var saved bool
 	if req.IncludeThread {
 		saved, err = db.HasSavedXThread(ctx, h.Pool, postID)
@@ -240,9 +251,28 @@ func (h *ThreadHandler) GetImage(c *gin.Context) {
 		return
 	}
 	c.Header("X-Content-Type-Options", "nosniff")
-	c.Header("Cache-Control", "private, max-age=86400")
+	c.Header("Cache-Control", "private, no-cache")
 	c.Header("Content-Type", image.ContentType)
 	http.ServeContent(c.Writer, c.Request, info.Name(), info.ModTime(), file)
+}
+
+func (h *ThreadHandler) DeleteThread(c *gin.Context) {
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || id <= 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid item ID"})
+		return
+	}
+	exists, err := db.DeleteThread(c.Request.Context(), h.Pool, id)
+	if err != nil {
+		_ = c.Error(err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Could not delete the saved item"})
+		return
+	}
+	if !exists {
+		c.JSON(http.StatusNotFound, gin.H{"error": "item not found"})
+		return
+	}
+	c.Status(http.StatusNoContent)
 }
 
 func (h *ThreadHandler) UpdateTags(c *gin.Context) {

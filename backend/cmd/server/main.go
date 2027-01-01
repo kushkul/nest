@@ -69,6 +69,7 @@ func main() {
 	router.GET("/api/threads/:id/images/:position", threadHandler.GetImage)
 	router.POST("/api/threads/fetch", threadHandler.FetchThread)
 	router.PUT("/api/threads/:id/tags", threadHandler.UpdateTags)
+	router.DELETE("/api/threads/:id", threadHandler.DeleteThread)
 
 	if err := router.Run(":" + port); err != nil {
 		log.Fatalf("failed to start server: %v", err)

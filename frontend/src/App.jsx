@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import PostDialog from './PostDialog';
 import redditIcon from './assets/reddit.svg';
 import xIcon from './assets/x.svg';
@@ -55,6 +55,7 @@ async function apiRequest(path, { method = 'GET', body, signal } = {}) {
     headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
+  if (response.status === 204) return;
   const data = await response.json().catch(() => null);
   if (!response.ok || data === null) {
     throw new Error(data?.error || 'The server could not complete the request.');
@@ -64,6 +65,61 @@ async function apiRequest(path, { method = 'GET', body, signal } = {}) {
 
 function threadRequest(path = '', options) {
   return apiRequest(`/threads${path}`, options);
+}
+
+function ThreadActions({ thread, onDelete }) {
+  const [open, setOpen] = useState(false);
+  const actionsRef = useRef(null);
+  const triggerRef = useRef(null);
+
+  useEffect(() => {
+    if (!open) return;
+    function closeOnOutsidePress(event) {
+      if (!actionsRef.current?.contains(event.target)) setOpen(false);
+    }
+    document.addEventListener('pointerdown', closeOnOutsidePress);
+    return () => document.removeEventListener('pointerdown', closeOnOutsidePress);
+  }, [open]);
+
+  function deleteItem() {
+    const card = actionsRef.current.closest('.thread-card');
+    const focusTarget = card.nextElementSibling?.querySelector('.more-btn')
+      || card.previousElementSibling?.querySelector('.more-btn')
+      || card.closest('.thread-list');
+    focusTarget?.focus({ preventScroll: true });
+    onDelete(thread.id);
+  }
+
+  return (
+    <div
+      className="thread-actions"
+      ref={actionsRef}
+      onBlur={(event) => {
+        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+      }}
+      onKeyDown={(event) => {
+        if (open && event.key === 'Escape') {
+          setOpen(false);
+          triggerRef.current.focus();
+        }
+      }}
+    >
+      <button
+        className="more-btn"
+        type="button"
+        aria-label={`More options for ${thread.title || 'Untitled item'}`}
+        aria-expanded={open}
+        aria-controls={`thread-actions-${thread.id}`}
+        ref={triggerRef}
+        onClick={() => setOpen(!open)}
+      >
+        ⋮
+      </button>
+      <div className="thread-actions-panel" id={`thread-actions-${thread.id}`} hidden={!open}>
+        <button type="button" className="thread-delete-btn" onClick={deleteItem}>Delete</button>
+      </div>
+    </div>
+  );
 }
 
 function ThreadTags({ thread, onUpdate }) {
@@ -152,6 +208,13 @@ function App() {
   const [fetching, setFetching] = useState(false);
   const [fetchError, setFetchError] = useState('');
   const [fetchMessage, setFetchMessage] = useState('');
+  const [deleting, setDeleting] = useState(() => new Set());
+  const [deleteError, setDeleteError] = useState(null);
+  const deleteErrorTimer = useRef(null);
+  const deletedDuringFetch = useRef(null);
+  const visibleThreads = threads.filter((thread) => !deleting.has(thread.id));
+
+  useEffect(() => () => window.clearTimeout(deleteErrorTimer.current), []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -180,8 +243,10 @@ function App() {
 
   async function fetchThread(event) {
     event.preventDefault();
-    if (loading || (!includeThread && autoTagging === null) || fetching || !url.trim()) return;
+    if (loading || (!includeThread && autoTagging === null) || fetching || deleting.size || !url.trim()) return;
 
+    const deleted = new Set();
+    deletedDuringFetch.current = deleted;
     setFetching(true);
     setFetchError('');
     setFetchMessage('');
@@ -189,6 +254,7 @@ function App() {
       const body = includeThread ? { url, include_thread: true } : { url };
       if ((includeThread || !autoTagging) && importTags.trim()) body.tags = importTags.split(/\r?\n/);
       const { thread, message } = await threadRequest('/fetch', { method: 'POST', body });
+      if (deleted.has(thread.id)) return;
       setThreads((current) => {
         if (current.some((item) => item.id === thread.id)) {
           return current.map((item) => item.id === thread.id ? thread : item);
@@ -201,12 +267,33 @@ function App() {
     } catch (error) {
       setFetchError(error.message);
     } finally {
+      deletedDuringFetch.current = null;
       setFetching(false);
     }
   }
 
   function updateThread(updated) {
     setThreads((current) => current.map((thread) => thread.id === updated.id ? updated : thread));
+  }
+
+  async function deleteThread(id) {
+    setDeleting((current) => new Set(current).add(id));
+    setOpenThread((current) => current?.id === id ? null : current);
+    try {
+      await threadRequest(`/${id}`, { method: 'DELETE' });
+      deletedDuringFetch.current?.add(id);
+      setThreads((current) => current.filter((thread) => thread.id !== id));
+    } catch {
+      setDeleteError((current) => (current ?? 0) + 1);
+      window.clearTimeout(deleteErrorTimer.current);
+      deleteErrorTimer.current = window.setTimeout(() => setDeleteError(null), 3000);
+    } finally {
+      setDeleting((current) => {
+        const remaining = new Set(current);
+        remaining.delete(id);
+        return remaining;
+      });
+    }
   }
 
   return (
@@ -237,7 +324,7 @@ function App() {
                   Thread
                 </button>
               </div>
-              <button className="primary-btn" disabled={loading || (!includeThread && autoTagging === null) || fetching}>
+              <button className="primary-btn" disabled={loading || (!includeThread && autoTagging === null) || fetching || deleting.size > 0}>
                 <span>{fetching ? 'Fetching…' : 'Fetch'}</span>
               </button>
             </div>
@@ -264,7 +351,7 @@ function App() {
               className={`tab ${index === 0 ? 'active' : ''}`}
               type="button"
             >
-              {label} <span>{threads.filter((thread) => thread.status === status).length}</span>
+              {label} <span>{visibleThreads.filter((thread) => thread.status === status).length}</span>
             </button>
           ))}
         </div>
@@ -282,13 +369,13 @@ function App() {
           </button>
         </div>
 
-        <main className="thread-list">
+        <main className="thread-list" aria-label="Saved threads" tabIndex={-1}>
           {loading && <p className="thread-list-message" role="status">Loading saved threads…</p>}
           {loadError && <p className="thread-list-message" role="alert">{loadError}</p>}
-          {!loading && !loadError && threads.length === 0 && (
+          {!loading && !loadError && visibleThreads.length === 0 && (
             <p className="thread-list-message">No saved threads yet.</p>
           )}
-          {threads.map((thread) => {
+          {visibleThreads.map((thread) => {
             const source = getSourceURL(thread.url);
             const icon = getPlatformIcon(thread.platform, source);
             const displayDate = thread.published_at || thread.created_at;
@@ -324,9 +411,7 @@ function App() {
                       </span>
                     </div>
 
-                    <button className="more-btn" type="button" aria-label="More options">
-                      ⋮
-                    </button>
+                    <ThreadActions thread={thread} onDelete={deleteThread} />
                   </div>
 
                   <div className="thread-preview">
@@ -374,6 +459,9 @@ function App() {
           })}
         </main>
         {openThread && <PostDialog thread={openThread} apiURL={apiURL} onClose={() => setOpenThread(null)} />}
+      </div>
+      <div role="alert" className="delete-notification">
+        {deleteError !== null && <p key={deleteError}>Couldn’t delete this item. Try again.</p>}
       </div>
     </div>
   );
