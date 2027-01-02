@@ -459,11 +459,11 @@ body:has(.post-dialog[open]) {
 }
 
 .post-dialog-header {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   flex-shrink: 0;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
+  align-items: start;
+  gap: 8px 16px;
   padding: 18px 20px;
   border-bottom: 1px solid #efefef;
 }
@@ -472,6 +472,60 @@ body:has(.post-dialog[open]) {
   margin: 0;
   font-size: 20px;
   overflow-wrap: anywhere;
+}
+
+.post-status {
+  grid-column: 1 / -1;
+}
+
+.post-status-pills {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.post-status-pill {
+  padding: 4px 10px;
+  border: 1px solid #dfe3e8;
+  border-radius: 999px;
+  background: #f6f7f8;
+  color: #363b44;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.post-status-pill[aria-disabled='false']:hover {
+  background: #ebedf0;
+}
+
+.post-status-pill[aria-disabled='true'] {
+  cursor: default;
+  background: #fff;
+  color: #656b75;
+}
+
+.post-status-pill[aria-current='step'] {
+  border-color: #252934;
+  background: #252934;
+  color: #fff;
+}
+
+.post-status-pill:focus-visible {
+  outline: 2px solid #252934;
+  outline-offset: 2px;
+}
+
+.post-status-saving {
+  margin-inline-start: 8px;
+  color: #555;
+  font-size: 13px;
+}
+
+.post-status-error {
+  margin: 8px 0 0;
+  color: #a12823;
+  font-size: 13px;
 }
 
 .post-dialog-close {

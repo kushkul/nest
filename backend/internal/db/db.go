@@ -301,3 +301,15 @@ func UpdateThreadTags(ctx context.Context, pool *pgxpool.Pool, id int64, tags []
 		RETURNING `+threadColumns, id, tags)
 	return scanThread(row)
 }
+
+func UpdateThreadStatus(ctx context.Context, pool *pgxpool.Pool, id int64, status string) (string, error) {
+	var savedStatus string
+	err := pool.QueryRow(ctx, `
+		UPDATE public.items
+		SET status = $2,
+		    updated_at = CASE WHEN status IS DISTINCT FROM $2 THEN now() ELSE updated_at END
+		WHERE id = $1 AND deleted_at IS NULL
+		RETURNING status
+	`, id, status).Scan(&savedStatus)
+	return savedStatus, err
+}

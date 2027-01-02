@@ -309,6 +309,34 @@ func (h *ThreadHandler) UpdateTags(c *gin.Context) {
 	c.JSON(200, thread)
 }
 
+func (h *ThreadHandler) UpdateStatus(c *gin.Context) {
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || id <= 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid item ID"})
+		return
+	}
+
+	var req struct {
+		Status string `json:"status" binding:"required,oneof=yet_to_visit working done"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid item status"})
+		return
+	}
+
+	status, err := db.UpdateThreadStatus(c.Request.Context(), h.Pool, id, req.Status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		c.JSON(http.StatusNotFound, gin.H{"error": "item not found"})
+		return
+	}
+	if err != nil {
+		_ = c.Error(err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Could not save the item status"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"status": status})
+}
+
 func normalizeTags(input []string) ([]string, error) {
 	tags := make([]string, 0, len(input))
 	seen := make(map[string]bool, len(input))
