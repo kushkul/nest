@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { threadStatuses } from './threadStatuses';
 
 const attachmentLabels = {
   quote: 'Quoted post',
@@ -145,7 +146,49 @@ function SavedThread({ thread, apiURL }) {
   );
 }
 
-export default function PostDialog({ thread, apiURL, onClose }) {
+function PostStatus({ status, saving, onChange }) {
+  const [error, setError] = useState('');
+  const currentIndex = threadStatuses.findIndex((stage) => stage.status === status);
+  if (currentIndex === -1) return null;
+  const visibleStatuses = threadStatuses.slice(Math.max(0, currentIndex - 1), currentIndex + 2);
+
+  async function moveTo(destination) {
+    setError('');
+    try {
+      await onChange(destination);
+    } catch (error) {
+      setError(error.message);
+    }
+  }
+
+  return (
+    <div className="post-status">
+      <div className="post-status-pills" role="group" aria-label="Item status" aria-busy={saving}>
+        {visibleStatuses.map((stage) => {
+          const isCurrent = stage.status === status;
+          const canMove = !isCurrent && !saving;
+          return (
+            <button
+              key={stage.status}
+              className="post-status-pill"
+              type="button"
+              aria-current={isCurrent ? 'step' : undefined}
+              aria-disabled={!canMove}
+              tabIndex={isCurrent ? -1 : 0}
+              onClick={() => { if (canMove) moveTo(stage.status); }}
+            >
+              {stage.label}
+            </button>
+          );
+        })}
+      </div>
+      <span className="post-status-saving" role="status">{saving ? 'Saving…' : ''}</span>
+      {error && <p className="post-status-error" role="alert">{error}</p>}
+    </div>
+  );
+}
+
+export default function PostDialog({ thread, apiURL, savingStatus, onStatusChange, onClose }) {
   const dialogRef = useRef(null);
   const pointerStartedOutside = useRef(false);
 
@@ -154,25 +197,38 @@ export default function PostDialog({ thread, apiURL, onClose }) {
     if (!dialog.open) dialog.showModal();
   }, []);
 
+  function closeDialog() {
+    dialogRef.current.close();
+    onClose();
+  }
+
   return (
     <dialog
       className="post-dialog"
       ref={dialogRef}
       aria-labelledby="post-dialog-title"
-      onClose={onClose}
+      onCancel={(event) => {
+        event.preventDefault();
+        closeDialog();
+      }}
       onPointerDown={(event) => {
         pointerStartedOutside.current = event.button === 0 && isBackdropEvent(event);
       }}
       onClick={(event) => {
-        if (pointerStartedOutside.current && isBackdropEvent(event)) event.currentTarget.close();
+        if (pointerStartedOutside.current && isBackdropEvent(event)) closeDialog();
         pointerStartedOutside.current = false;
       }}
     >
       <div className="post-dialog-header">
         <h2 id="post-dialog-title">{thread.title || 'Untitled item'}</h2>
-        <button className="post-dialog-close" type="button" aria-label="Close post" onClick={() => dialogRef.current.close()} autoFocus>
+        <button className="post-dialog-close" type="button" aria-label="Close post" onClick={closeDialog} autoFocus>
           <span aria-hidden="true">×</span>
         </button>
+        <PostStatus
+          status={thread.status}
+          saving={savingStatus}
+          onChange={(status) => onStatusChange(thread.id, status)}
+        />
       </div>
       <div className="post-dialog-body">
         {thread.posts?.length

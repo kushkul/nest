@@ -2,12 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import PostDialog from './PostDialog';
 import redditIcon from './assets/reddit.svg';
 import xIcon from './assets/x.svg';
-
-const tabs = [
-  { label: 'Yet to visit', status: 'yet_to_visit' },
-  { label: 'Working', status: 'working' },
-  { label: 'Done', status: 'done' },
-];
+import { threadStatuses } from './threadStatuses';
 
 const avatarColors = ['lavender', 'peach', 'rose', 'mint'];
 const apiURL = (import.meta.env.VITE_API_URL || 'http://localhost:8080').replace(/\/+$/, '');
@@ -198,7 +193,9 @@ function ThreadTags({ thread, onUpdate }) {
 
 function App() {
   const [threads, setThreads] = useState([]);
-  const [openThread, setOpenThread] = useState(null);
+  const [activeStatus, setActiveStatus] = useState(threadStatuses[0].status);
+  const [openThreadID, setOpenThreadID] = useState(null);
+  const [savingStatuses, setSavingStatuses] = useState(() => new Set());
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [url, setURL] = useState('');
@@ -212,7 +209,10 @@ function App() {
   const [deleteError, setDeleteError] = useState(null);
   const deleteErrorTimer = useRef(null);
   const deletedDuringFetch = useRef(null);
+  const activeTabRef = useRef(null);
   const visibleThreads = threads.filter((thread) => !deleting.has(thread.id));
+  const activeThreads = visibleThreads.filter((thread) => thread.status === activeStatus);
+  const openThread = visibleThreads.find((thread) => thread.id === openThreadID);
 
   useEffect(() => () => window.clearTimeout(deleteErrorTimer.current), []);
 
@@ -257,7 +257,7 @@ function App() {
       if (deleted.has(thread.id)) return;
       setThreads((current) => {
         if (current.some((item) => item.id === thread.id)) {
-          return current.map((item) => item.id === thread.id ? thread : item);
+          return current.map((item) => item.id === thread.id ? { ...thread, status: item.status } : item);
         }
         return [thread, ...current];
       });
@@ -272,13 +272,27 @@ function App() {
     }
   }
 
-  function updateThread(updated) {
-    setThreads((current) => current.map((thread) => thread.id === updated.id ? updated : thread));
+  function updateThreadTags({ id, tags }) {
+    setThreads((current) => current.map((thread) => thread.id === id ? { ...thread, tags } : thread));
+  }
+
+  async function updateThreadStatus(id, status) {
+    setSavingStatuses((current) => new Set(current).add(id));
+    try {
+      const saved = await threadRequest(`/${id}/status`, { method: 'PUT', body: { status } });
+      setThreads((current) => current.map((thread) => thread.id === id ? { ...thread, status: saved.status } : thread));
+    } finally {
+      setSavingStatuses((current) => {
+        const remaining = new Set(current);
+        remaining.delete(id);
+        return remaining;
+      });
+    }
   }
 
   async function deleteThread(id) {
     setDeleting((current) => new Set(current).add(id));
-    setOpenThread((current) => current?.id === id ? null : current);
+    setOpenThreadID((current) => current === id ? null : current);
     try {
       await threadRequest(`/${id}`, { method: 'DELETE' });
       deletedDuringFetch.current?.add(id);
@@ -344,12 +358,16 @@ function App() {
           {fetchMessage && <p className="thread-list-message">{fetchMessage}</p>}
         </div>
 
-        <div className="tabs-row" aria-label="Thread status tabs">
-          {tabs.map(({ label, status }, index) => (
+        <div className="tabs-row" role="group" aria-label="Filter saved threads by status">
+          {threadStatuses.map(({ label, status }) => (
             <button
-              key={label}
-              className={`tab ${index === 0 ? 'active' : ''}`}
+              key={status}
+              className={`tab ${activeStatus === status ? 'active' : ''}`}
               type="button"
+              aria-pressed={activeStatus === status}
+              aria-controls="saved-threads"
+              ref={activeStatus === status ? activeTabRef : null}
+              onClick={() => setActiveStatus(status)}
             >
               {label} <span>{visibleThreads.filter((thread) => thread.status === status).length}</span>
             </button>
@@ -369,13 +387,15 @@ function App() {
           </button>
         </div>
 
-        <main className="thread-list" aria-label="Saved threads" tabIndex={-1}>
+        <main id="saved-threads" className="thread-list" aria-label="Saved threads" tabIndex={-1}>
           {loading && <p className="thread-list-message" role="status">Loading saved threads…</p>}
           {loadError && <p className="thread-list-message" role="alert">{loadError}</p>}
-          {!loading && !loadError && visibleThreads.length === 0 && (
-            <p className="thread-list-message">No saved threads yet.</p>
+          {!loading && !loadError && activeThreads.length === 0 && (
+            <p className="thread-list-message">
+              {visibleThreads.length === 0 ? 'No saved threads yet.' : 'No saved threads in this status.'}
+            </p>
           )}
-          {visibleThreads.map((thread) => {
+          {activeThreads.map((thread) => {
             const source = getSourceURL(thread.url);
             const icon = getPlatformIcon(thread.platform, source);
             const displayDate = thread.published_at || thread.created_at;
@@ -422,7 +442,7 @@ function App() {
                         aria-haspopup="dialog"
                         onClick={(event) => {
                           event.currentTarget.focus({ preventScroll: true });
-                          setOpenThread(thread);
+                          setOpenThreadID(thread.id);
                         }}
                       >
                         {thread.title || 'Untitled item'}
@@ -448,7 +468,7 @@ function App() {
                   </div>
 
                   <div className="thread-footer">
-                    <ThreadTags thread={thread} onUpdate={updateThread} />
+                    <ThreadTags thread={thread} onUpdate={updateThreadTags} />
                     <button className="save-indicator" type="button">
                       {thread.saved ? 'Saved' : 'Save'}
                     </button>
@@ -458,7 +478,18 @@ function App() {
             );
           })}
         </main>
-        {openThread && <PostDialog thread={openThread} apiURL={apiURL} onClose={() => setOpenThread(null)} />}
+        {openThread && (
+          <PostDialog
+            thread={openThread}
+            apiURL={apiURL}
+            savingStatus={savingStatuses.has(openThread.id)}
+            onStatusChange={updateThreadStatus}
+            onClose={() => {
+              setOpenThreadID(null);
+              if (openThread.status !== activeStatus) activeTabRef.current?.focus({ preventScroll: true });
+            }}
+          />
+        )}
       </div>
       <div role="alert" className="delete-notification">
         {deleteError !== null && <p key={deleteError}>Couldn’t delete this item. Try again.</p>}
